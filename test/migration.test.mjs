@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { migrateFromWiki, migrateFromProjectRepo } from "../lib/migration.mjs";
 import { longMemorySearch, longMemoryRead } from "../lib/memory-tiers.mjs";
+import { auditVault } from "../lib/vault-tidy.mjs";
 
 async function builderMemories(vault) {
   const { results } = await longMemorySearch(vault, { project: "test-project", role: "builder", query: "", limit: 50 });
@@ -276,12 +277,17 @@ test("wiki migration imports an explicitly selected profile, projects, and specs
   const profilePath = path.join(vault, "user/profile.md");
   const overviewPath = path.join(vault, "projects/alpha/wiki/concepts/alpha-overview.md");
   const specPath = path.join(vault, "shared/knowledge/specs/alpha-spec.md");
+  const indexPath = path.join(vault, "projects/alpha/index.md");
   const profile = await readFile(profilePath, "utf8");
   const overview = await readFile(overviewPath, "utf8");
   const spec = await readFile(specPath, "utf8");
+  const index = await readFile(indexPath, "utf8");
   assert.match(profile, /Preferred response style/);
   assert.match(profile, /profiles\/profile\.md/);
   assert.match(overview, /Project history/);
+  assert.ok(index.includes("[[projects/alpha/wiki/concepts/alpha-overview|Historical Context]]"));
+  const audit = await auditVault(vault, { wiki: { project: "alpha" } });
+  assert.equal(audit.wiki.checks["not-indexed"], undefined);
   assert.equal(spec, "# Alpha Spec\n\n## Purpose\n");
   assert.deepEqual(await snapshot(wiki), before);
 
@@ -293,7 +299,28 @@ test("wiki migration imports an explicitly selected profile, projects, and specs
   assert.equal(await readFile(profilePath, "utf8"), profile);
   assert.equal(await readFile(overviewPath, "utf8"), overview);
   assert.equal(await readFile(specPath, "utf8"), spec);
+  assert.equal(await readFile(indexPath, "utf8"), index);
   assert.deepEqual(await snapshot(wiki), before);
+});
+
+test("wiki migration uses an existing wiki index and respects an existing relative link", async (t) => {
+  const { repo: wiki, vault } = await fixture(t);
+  await put(path.join(wiki, "projects/alpha.md"), "# Alpha\n");
+  const projectIndex = path.join(vault, "projects/alpha/index.md");
+  const wikiIndex = path.join(vault, "projects/alpha/wiki/index.md");
+  await put(projectIndex, "# Project dashboard\n");
+  await put(wikiIndex, "# Wiki index\n\nCurated manually.\n");
+
+  await migrateFromWiki(wiki, vault);
+  assert.equal(await readFile(projectIndex, "utf8"), "# Project dashboard\n");
+  const linked = await readFile(wikiIndex, "utf8");
+  assert.ok(linked.includes("Curated manually."));
+  assert.ok(linked.includes("[[projects/alpha/wiki/concepts/alpha-overview|Historical Context]]"));
+
+  const relative = "# Wiki index\n\n[Overview](concepts/alpha-overview.md)\n";
+  await put(wikiIndex, relative);
+  await migrateFromWiki(wiki, vault);
+  assert.equal(await readFile(wikiIndex, "utf8"), relative);
 });
 
 test("wiki migration does not guess a profile source", async (t) => {
@@ -324,6 +351,7 @@ test("wiki migration reports conflicts and preserves existing vault notes", asyn
   assert.equal(await readFile(profilePath, "utf8"), "# Existing user profile\n");
   assert.equal(await readFile(overviewPath, "utf8"), "# Existing project memory\n");
   assert.equal(await readFile(specPath, "utf8"), "# Existing spec copy\n");
+  assert.doesNotMatch(await readFile(path.join(vault, "projects/alpha/index.md"), "utf8"), /alpha-overview/);
   assert.deepEqual(await snapshot(wiki), before);
 });
 

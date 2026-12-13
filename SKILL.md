@@ -237,7 +237,7 @@ The agent executes administrative commands with `node <actual-installed-skill-di
 - `init [--path <path>]`: Bootstrap a vault. From any subdirectory inside a Git repository, configure the repository-root `AGENTS.md` and `CLAUDE.md` files that exist; create `AGENTS.md` only when neither exists. Outside a Git repository, skip project guidance. Preserve content outside the managed block. Explain vault project files and the `.agent-vault-project` opt-in marker.
 - `scaffold --project <id> [--title <title>]`: Create a project workspace.
 - `status [--project <id>]`: Check registered projects, specs, and agent memory health.
-- `migrate --from-wiki <path> [--profile-source <relative-file>]`: Import selected profile, project notes, and OpenSpec specs without modifying the source.
+- `migrate --from-wiki <path> [--profile-source <relative-file>]`: Import selected profile, project notes, and OpenSpec specs without modifying the source. Link each imported project overview from the existing `wiki/index.md`, or from the project `index.md` if the wiki has no index.
 - `migrate --from-repo <path> [--project <id>]`: Import OpenSpec specs and supported memory files.
 - After wiki migration, check imported links with `node <agent-vault>/bin/normalize-imported-links.mjs --check`; use `--write` to apply safe rewrites.
 - `install --interactive`: Open a keyboard-driven installer for Universal, OMP, Claude Code and Cursor. Search/type, arrows, Space, Ctrl+A and Enter select targets; choose global/project scope and Copy/Symlink, then explicitly confirm the exact paths. Cancel before confirmation makes no changes. Symlinks point to a persistent `.agents/skills/agent-vault` copy, never a temporary download. Non-TTY callers must use explicit flags.

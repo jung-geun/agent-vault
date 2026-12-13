@@ -13,6 +13,8 @@ import { diagnoseMemory, memoryStats } from "../lib/memory-inspect.mjs";
 import { publicSettings, saveSettings, SettingsError } from "../lib/settings.mjs";
 import { longMemorySearch, rankLongSearch, rankRecall, recallMemory } from "../lib/memory-tiers.mjs";
 import { embedMemoryScope, similarRank } from "../lib/similar-search.mjs";
+import { queryWeeklyMemory } from "../lib/weekly-memory.mjs";
+import { pruneVectors, vectorInventory } from "../lib/vector-store.mjs";
 import { initVault } from "../lib/vault-core.mjs";
 import { createProject } from "../lib/memory-store.mjs";
 
@@ -382,4 +384,32 @@ test("embedding search scans every stored vector, not only the newest 500 candid
   const repaired = await longMemorySearch(vault, { scope: "global", query: "database", mode: "similar", limit: 1 });
   assert.deepEqual([repaired.search.method, repaired.results[0].id], ["embedding", old.id]);
   assert.ok(getEmbeddings(db, "all-minilm:latest", [old.id]).get(old.id).vector.every((byte) => byte !== 0xff));
+});
+
+test("vectors that history search embeds are current: prune keeps them and history does not re-embed", async (t) => {
+  const { vault, db } = await fixture(t);
+  const server = await fakeServer(t);
+  await saveSettings(vault, http(server.endpoint));
+  insert(db, "Deploy guide", "How we deploy");
+  insert(db, "Deploy log", "Deployed release 12", { kind: "log" });
+  insert(db, "Handoff", "Deploy handed to the next shift", { kind: "handoff" });
+  const archived = insert(db, "Old deploy guide", "How we used to deploy");
+  setStatus(db, archived.id, "archived");
+  const history = () => queryWeeklyMemory(vault, { scope: "global", query: "deploy", mode: "similar", limit: 5 });
+
+  const first = await history();
+  assert.equal(first.search.method, "embedding");
+  assert.equal(first.search.pending, 0);
+  const embedded = db.prepare("SELECT COUNT(*) AS n FROM memory_embeddings").get().n;
+  assert.equal(embedded, 4);
+  const postsAfterFirst = server.state.posts.length;
+
+  assert.equal(vectorInventory(db).prunable, 0);
+  assert.deepEqual([pruneVectors(db).matched, db.prepare("SELECT COUNT(*) AS n FROM memory_embeddings").get().n], [0, 4]);
+
+  const second = await history();
+  assert.equal(second.search.method, "embedding");
+  // Only the query is embedded again; no stored vector had to be rebuilt.
+  assert.equal(server.state.posts.length, postsAfterFirst + 1);
+  assert.deepEqual(server.state.posts.at(-1).body.input, ["deploy"]);
 });

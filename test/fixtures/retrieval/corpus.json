@@ -1,0 +1,541 @@
+{
+ "project": "orbit",
+ "projectTitle": "Orbit",
+ "memories": [
+  {
+   "slug": "deploy-canary",
+   "scope": "project",
+   "title": "Canary deploy procedure",
+   "content": "Deploy to the canary pool first, watch the error rate for 15 minutes, then promote with orbitctl promote --to prod.",
+   "tags": [
+    "deploy",
+    "canary"
+   ],
+   "createdAt": "2026-10-02T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "deploy-canary-notes",
+   "scope": "project",
+   "title": "Canary deploy notes",
+   "content": "During a canary deploy, compare p95 latency against the baseline dashboard before promoting.",
+   "tags": [
+    "deploy",
+    "canary"
+   ],
+   "createdAt": "2026-10-20T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "deploy-rollback",
+   "scope": "project",
+   "title": "Rollback after a failed release",
+   "content": "orbitctl rollback --to <previous-tag> restores the last good image. Database migrations are not reverted automatically.",
+   "tags": [
+    "deploy",
+    "rollback"
+   ],
+   "createdAt": "2026-09-15T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "db-migration-lock",
+   "scope": "project",
+   "title": "Migration lock timeout",
+   "content": "Schema migrations take an advisory lock. ORBIT_MIGRATE_LOCK_TIMEOUT defaults to 30s; raise it for large tables.",
+   "tags": [
+    "database",
+    "migration"
+   ],
+   "createdAt": "2026-08-11T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "db-pool-size",
+   "scope": "project",
+   "title": "Database pool size",
+   "content": "Connection pool size is 10 per worker.",
+   "tags": [
+    "database"
+   ],
+   "createdAt": "2026-03-01T09:00:00Z",
+   "project": "orbit",
+   "status": "superseded",
+   "supersededBy": "db-pool-size-v2"
+  },
+  {
+   "slug": "db-pool-size-v2",
+   "scope": "project",
+   "title": "Database pool size (revised)",
+   "content": "Connection pool size is 25 per worker since the September load test; 10 starved the queue consumers.",
+   "tags": [
+    "database"
+   ],
+   "createdAt": "2026-09-30T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "cache-ttl",
+   "scope": "project",
+   "title": "Cache TTL for session tokens",
+   "content": "Session cache entries expire after 900 seconds. The TTL lives in config/cache.yaml.",
+   "tags": [
+    "cache"
+   ],
+   "createdAt": "2026-07-07T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "deploy-approval-ko",
+   "scope": "project",
+   "title": "배포 승인 절차",
+   "content": "운영 배포는 두 명의 승인이 필요합니다. 승인 기록은 릴리스 티켓에 남깁니다.",
+   "tags": [
+    "배포",
+    "승인"
+   ],
+   "createdAt": "2026-06-12T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "deploy-approval-ko-faq",
+   "scope": "project",
+   "title": "배포 승인 FAQ",
+   "content": "긴급 배포는 승인자 한 명으로 진행하고, 사후에 두 번째 승인을 받습니다.",
+   "tags": [
+    "배포"
+   ],
+   "createdAt": "2026-06-20T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "incident-response-ko",
+   "scope": "project",
+   "title": "장애 대응 순서",
+   "content": "장애가 나면 먼저 트래픽을 차단하고, 원인 분석은 복구 후에 합니다. 담당자는 온콜 일정표를 따릅니다.",
+   "tags": [
+    "장애",
+    "온콜"
+   ],
+   "createdAt": "2026-05-05T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "log-retention-ko",
+   "scope": "project",
+   "title": "로그 보존 기간",
+   "content": "애플리케이션 로그는 30일, 감사 로그는 1년 동안 보존합니다.",
+   "tags": [
+    "로그"
+   ],
+   "createdAt": "2026-04-04T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "queue-retry-mixed",
+   "scope": "project",
+   "title": "Queue 재시도 정책",
+   "content": "Queue consumer는 실패한 메시지를 지수 백오프로 5회 재시도한 뒤 dead-letter queue로 보냅니다.",
+   "tags": [
+    "queue"
+   ],
+   "createdAt": "2026-08-25T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "flaky-tests",
+   "scope": "project",
+   "title": "Flaky integration tests",
+   "content": "test/integration/payments.spec flakes under parallel runs; run it with --runInBand.",
+   "tags": [
+    "tests"
+   ],
+   "createdAt": "2026-10-01T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "eslint-no-floating-promises",
+   "scope": "project",
+   "title": "Lint rule for floating promises",
+   "content": "@typescript-eslint/no-floating-promises is enabled; wrap fire-and-forget calls with void.",
+   "tags": [
+    "lint"
+   ],
+   "createdAt": "2026-02-14T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "legacy-ftp-upload",
+   "scope": "project",
+   "title": "Legacy FTP upload",
+   "content": "Artifacts were uploaded over FTP to build01.",
+   "tags": [
+    "deploy"
+   ],
+   "createdAt": "2026-01-10T09:00:00Z",
+   "project": "orbit",
+   "status": "archived"
+  },
+  {
+   "slug": "feature-flag-cleanup",
+   "scope": "project",
+   "title": "Feature flag cleanup",
+   "content": "Remove flags older than 90 days. The flag registry is flags/registry.json.",
+   "tags": [
+    "flags"
+   ],
+   "createdAt": "2026-07-21T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "secret-rotation",
+   "scope": "project",
+   "title": "Secret rotation schedule",
+   "content": "Rotate service credentials every 60 days through the vault-agent sidecar.",
+   "tags": [
+    "security"
+   ],
+   "createdAt": "2026-06-01T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "api-rate-limit",
+   "scope": "project",
+   "title": "API rate limit",
+   "content": "The public API allows 600 requests per minute per key; bursts above that return HTTP 429.",
+   "tags": [
+    "api"
+   ],
+   "createdAt": "2026-05-18T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "scheduler-timezone",
+   "scope": "project",
+   "title": "Scheduler timezone",
+   "content": "Cron schedules run in Asia/Seoul; convert UTC timestamps before comparing.",
+   "tags": [
+    "scheduler"
+   ],
+   "createdAt": "2026-03-30T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "build-cache",
+   "scope": "project",
+   "title": "Build cache",
+   "content": "Turbo remote cache speeds up CI builds; set TURBO_REMOTE_ONLY=false when debugging cache misses.",
+   "tags": [
+    "ci"
+   ],
+   "createdAt": "2026-09-09T09:00:00Z",
+   "project": "orbit",
+   "role": "builder"
+  },
+  {
+   "slug": "memory-leak-worker",
+   "scope": "project",
+   "title": "Worker memory leak",
+   "content": "The image worker leaks memory when a sharp pipeline is not destroyed; call pipeline.destroy().",
+   "tags": [
+    "worker"
+   ],
+   "createdAt": "2026-10-10T09:00:00Z",
+   "project": "orbit",
+   "role": "investigator"
+  },
+  {
+   "slug": "kubernetes-hpa",
+   "scope": "project",
+   "title": "Kubernetes autoscaling",
+   "content": "HorizontalPodAutoscaler targets 70% CPU with minReplicas 3 and maxReplicas 12.",
+   "tags": [
+    "kubernetes"
+   ],
+   "createdAt": "2026-08-02T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "orbitctl-config",
+   "scope": "project",
+   "title": "orbitctl config file",
+   "content": "orbitctl reads ~/.orbit/config.toml; ORBITCTL_PROFILE selects a profile.",
+   "tags": [
+    "cli"
+   ],
+   "createdAt": "2026-07-15T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "metrics-retention",
+   "scope": "project",
+   "title": "Metrics retention",
+   "content": "Prometheus keeps 15 days locally; Thanos stores 13 months in object storage.",
+   "tags": [
+    "observability"
+   ],
+   "createdAt": "2026-04-22T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "oncall-handoff",
+   "scope": "project",
+   "title": "On-call handoff",
+   "content": "Hand off on Monday 10:00 KST with open incidents listed in the handoff document.",
+   "tags": [
+    "oncall"
+   ],
+   "createdAt": "2026-03-03T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "redis-eviction-ko",
+   "scope": "project",
+   "title": "Redis 메모리 정책",
+   "content": "Redis maxmemory-policy는 allkeys-lru로 설정합니다. 세션 키가 밀려나면 TTL을 줄이세요.",
+   "tags": [
+    "redis",
+    "cache"
+   ],
+   "createdAt": "2026-09-01T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "pr-size",
+   "scope": "project",
+   "title": "Pull request size",
+   "content": "Keep pull requests under 400 changed lines; split refactors from behavior changes.",
+   "tags": [
+    "review"
+   ],
+   "createdAt": "2026-02-02T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "release-cadence-2024",
+   "scope": "project",
+   "title": "Release cadence",
+   "content": "Releases ship weekly on Wednesday.",
+   "tags": [
+    "release"
+   ],
+   "createdAt": "2026-01-05T09:00:00Z",
+   "project": "orbit",
+   "status": "superseded",
+   "supersededBy": "release-cadence-2025"
+  },
+  {
+   "slug": "release-cadence-2025",
+   "scope": "project",
+   "title": "Release cadence",
+   "content": "Releases ship every other Wednesday.",
+   "tags": [
+    "release"
+   ],
+   "createdAt": "2026-04-01T09:00:00Z",
+   "project": "orbit",
+   "status": "superseded",
+   "supersededBy": "release-cadence"
+  },
+  {
+   "slug": "release-cadence",
+   "scope": "project",
+   "title": "Release cadence",
+   "content": "Releases ship every Tuesday and Thursday after the canary window closes.",
+   "tags": [
+    "release"
+   ],
+   "createdAt": "2026-10-05T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "backup-restore",
+   "scope": "project",
+   "title": "Backup restore drill",
+   "content": "Restore drills run monthly: pg_restore the latest nightly snapshot into staging and time it.",
+   "tags": [
+    "database",
+    "backup"
+   ],
+   "createdAt": "2026-06-28T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "cdn-purge",
+   "scope": "project",
+   "title": "CDN purge",
+   "content": "Purge the CDN with orbitctl cdn purge --path after static asset deploys.",
+   "tags": [
+    "cdn",
+    "deploy"
+   ],
+   "createdAt": "2026-05-25T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "health-check",
+   "scope": "project",
+   "title": "Health check endpoint",
+   "content": "GET /healthz returns 200 when the database and the queue are reachable.",
+   "tags": [
+    "observability"
+   ],
+   "createdAt": "2026-04-15T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "code-review-ko",
+   "scope": "project",
+   "title": "코드 리뷰 기준",
+   "content": "리뷰어는 테스트 누락과 오류 처리 경로를 먼저 확인합니다.",
+   "tags": [
+    "리뷰"
+   ],
+   "createdAt": "2026-03-12T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "docs-style",
+   "scope": "project",
+   "title": "Docs style",
+   "content": "Write docs with sentence-case headings and short paragraphs.",
+   "tags": [
+    "docs"
+   ],
+   "createdAt": "2026-02-20T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "dns-ttl",
+   "scope": "project",
+   "title": "DNS TTL",
+   "content": "Lower the DNS TTL to 60 seconds a day before a migration.",
+   "tags": [
+    "dns"
+   ],
+   "createdAt": "2026-08-30T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "cost-alerts",
+   "scope": "project",
+   "title": "Cloud cost alerts",
+   "content": "Billing alerts fire at 80% and 100% of the monthly budget.",
+   "tags": [
+    "cost"
+   ],
+   "createdAt": "2026-07-30T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "load-test",
+   "scope": "project",
+   "title": "Load test baseline",
+   "content": "k6 load test baseline: 1,200 RPS at p95 180 ms on four workers.",
+   "tags": [
+    "performance"
+   ],
+   "createdAt": "2026-09-28T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "ssh-bastion",
+   "scope": "project",
+   "title": "SSH bastion",
+   "content": "Production hosts are reachable only through bastion.orbit.internal with short-lived certificates.",
+   "tags": [
+    "security"
+   ],
+   "createdAt": "2026-06-06T09:00:00Z",
+   "project": "orbit"
+  },
+  {
+   "slug": "git-commit-style",
+   "scope": "global",
+   "title": "Commit message style",
+   "content": "Use Conventional Commits and keep the subject under 72 characters.",
+   "tags": [
+    "git"
+   ],
+   "createdAt": "2026-01-20T09:00:00Z"
+  },
+  {
+   "slug": "code-review-checklist",
+   "scope": "global",
+   "title": "Code review checklist",
+   "content": "Check error paths, tests for edge cases, and that logs contain no personal data.",
+   "tags": [
+    "review"
+   ],
+   "createdAt": "2026-02-10T09:00:00Z"
+  },
+  {
+   "slug": "korean-particles",
+   "scope": "global",
+   "title": "검색어 조사 처리",
+   "content": "한국어 검색에서는 조사를 떼고 어간으로도 비교합니다. 예를 들어 배포는 배포로도 찾습니다.",
+   "tags": [
+    "search"
+   ],
+   "createdAt": "2026-03-15T09:00:00Z"
+  }
+ ],
+ "notes": [
+  {
+   "path": "projects/orbit/wiki/index.md",
+   "content": "---\ntitle: Orbit wiki\n---\n\n# Orbit wiki\n\nStart with [[deploy]], [[database]] and [[incident]].\n"
+  },
+  {
+   "path": "projects/orbit/wiki/deploy.md",
+   "content": "---\ntitle: Deploy runbook\n---\n\n# Deploy runbook\n\n- Canary first, then promote with orbitctl promote.\n- Rollback with orbitctl rollback --to <tag>.\n- Purge the CDN after static deploys.\n"
+  },
+  {
+   "path": "projects/orbit/wiki/database.md",
+   "content": "---\ntitle: Database operations\n---\n\n# Database operations\n\n- Migration lock: ORBIT_MIGRATE_LOCK_TIMEOUT, default 30s.\n- Pool size 25 per worker.\n- Monthly restore drill with pg_restore.\n"
+  },
+  {
+   "path": "projects/orbit/wiki/incident.md",
+   "content": "---\ntitle: 장애 대응 런북\n---\n\n# 장애 대응 런북\n\n- 장애 대응은 트래픽 차단부터 시작합니다.\n- 원인 분석은 복구 후에 합니다.\n"
+  },
+  {
+   "path": "projects/orbit/wiki/queue.md",
+   "content": "---\ntitle: Queue 운영\n---\n\n# Queue 운영\n\n- 실패한 메시지는 5회 재시도 후 dead-letter queue로 이동합니다.\n"
+  },
+  {
+   "path": "projects/orbit/wiki/observability.md",
+   "content": "---\ntitle: Observability\n---\n\n# Observability\n\n- GET /healthz checks the database and the queue.\n- Prometheus 15 days, Thanos 13 months.\n"
+  },
+  {
+   "path": "projects/orbit/wiki/security.md",
+   "content": "---\ntitle: Security\n---\n\n# Security\n\n- Bastion: bastion.orbit.internal.\n- Rotate service credentials every 60 days.\n"
+  },
+  {
+   "path": "projects/orbit/wiki/release.md",
+   "content": "---\ntitle: Release cadence\n---\n\n# Release cadence\n\n- Releases ship every Tuesday and Thursday.\n"
+  },
+  {
+   "path": "projects/orbit/wiki/cache.md",
+   "content": "---\ntitle: Cache\n---\n\n# Cache\n\n- Session TTL 900 seconds.\n- Redis maxmemory-policy allkeys-lru.\n"
+  },
+  {
+   "path": "projects/orbit/wiki/oncall.md",
+   "content": "---\ntitle: On-call\n---\n\n# On-call\n\n- Monday 10:00 KST handoff.\n"
+  },
+  {
+   "path": "shared/knowledge/commit-style.md",
+   "content": "---\ntitle: Commit style\n---\n\n# Commit style\n\n- Conventional Commits, subject under 72 characters.\n"
+  },
+  {
+   "path": "shared/knowledge/review-checklist.md",
+   "content": "---\ntitle: Review checklist\n---\n\n# Review checklist\n\n- Error paths, edge-case tests, no personal data in logs.\n"
+  },
+  {
+   "path": "shared/knowledge/korean-search.md",
+   "content": "---\ntitle: 한국어 검색\n---\n\n# 한국어 검색\n\n- 조사를 떼고 어간으로도 비교합니다.\n"
+  },
+  {
+   "path": "shared/knowledge/docs-style.md",
+   "content": "---\ntitle: Docs style\n---\n\n# Docs style\n\n- Sentence-case headings, short paragraphs.\n"
+  }
+ ]
+}

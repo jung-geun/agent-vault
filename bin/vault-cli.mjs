@@ -26,14 +26,20 @@ Usage:
   vault-cli config --persona on|off [--persona-min-observations 3]
   vault-cli config --recall on|off [--recall-limit 5] [--recall-max-chars 2000]
   vault-cli config --embedding auto|off|http [--embedding-endpoint <loopback-url>] [--embedding-model <name>]
+  vault-cli config [--wiki-stale-days 180] [--wiki-large-bytes 20000] [--wiki-roots projects/*/specs,...|none]
   vault-cli config --db-driver sqlite|postgres|mysql|mariadb [--db-url-env <name> | --db-url-file <absolute-path>]
   vault-cli memory recall --query <text> [--project <id> | --scope global] [--role <role>] [--limit 5]
   vault-cli memory embed [--project <id> | --scope global] [--limit 500] [--path <path>]
+  vault-cli memory vectors [--project <id> | --scope global | --memory <id>] [--json] [--path <path>]
+  vault-cli memory vectors --prune [--project <id> | --scope global] [--model <name>] [--dry-run] [--json]
   vault-cli memory stats [--project <id>] [--path <path>]
   vault-cli memory diagnose [--project <id>] [--path <path>]
-  vault-cli tidy [--limit 25] [--json] [--path <path>]
+  vault-cli tidy [--wiki [--project <id>]] [--limit 25] [--json] [--path <path>]
   vault-cli tidy --plan|--apply [--accept spelling,plural,typo|none] [--merge old=new,...] [--drop tag,...] [--fix-links safe|all] [--expect <planId>]
   vault-cli tidy --backups | --undo <backupId>
+  vault-cli eval retrieval [--cases <file>] [--project <id>] [--as-of <date>] [--json] [--path <path>]
+  vault-cli eval retrieval --validate [--cases <file>]
+  vault-cli eval retrieval [--save-baseline <name> [--force]] [--compare <name> [--fail-on-regression]]
   vault-cli hooks install|status|uninstall --host claude|codex [--local] [--dry-run] [--path <path>]
   vault-cli memory history [--project <id> | --scope global] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--week YYYY-WW] [--query <text>]
   vault-cli persona [--project <id> | --scope global] [--path <path>]
@@ -239,7 +245,7 @@ try {
     }
 
     case "config": {
-      const flags = commandFlags(1, ["--mode", "--harness", "--path", "--team-url", "--team-file", "--team-id", "--token-env", "--review-thresholds", "--stale-days", "--markdown-months", "--timezone", "--workday-start", "--persona", "--persona-min-observations", "--recall", "--recall-limit", "--recall-max-chars", "--embedding", "--embedding-endpoint", "--embedding-model", "--db-driver", "--db-url-env", "--db-url-file", "--team-db-driver", "--team-db-url-env", "--team-db-url-file"], ["--read-only", "--team-off"]);
+      const flags = commandFlags(1, ["--mode", "--harness", "--path", "--team-url", "--team-file", "--team-id", "--token-env", "--review-thresholds", "--stale-days", "--markdown-months", "--timezone", "--workday-start", "--persona", "--persona-min-observations", "--recall", "--recall-limit", "--recall-max-chars", "--embedding", "--embedding-endpoint", "--embedding-model", "--wiki-stale-days", "--wiki-large-bytes", "--wiki-roots", "--db-driver", "--db-url-env", "--db-url-file", "--team-db-driver", "--team-db-url-env", "--team-db-url-file"], ["--read-only", "--team-off"]);
       const settings = await configureSettings(targetVaultPath, {
         mode: flags["--mode"], harness: flags["--harness"],
         teamUrl: flags["--team-url"], teamFile: flags["--team-file"], teamId: flags["--team-id"],
@@ -250,6 +256,7 @@ try {
         persona: flags["--persona"], personaMinObservations: flags["--persona-min-observations"],
         recall: flags["--recall"], recallLimit: flags["--recall-limit"], recallMaxChars: flags["--recall-max-chars"],
         embedding: flags["--embedding"], embeddingEndpoint: flags["--embedding-endpoint"], embeddingModel: flags["--embedding-model"],
+        wikiStaleDays: flags["--wiki-stale-days"], wikiLargeBytes: flags["--wiki-large-bytes"], wikiRoots: flags["--wiki-roots"],
         dbDriver: flags["--db-driver"], dbUrlEnv: flags["--db-url-env"], dbUrlFile: flags["--db-url-file"],
       });
       if (flags["--team-file"]) console.error("[WARN] Team SQLite requires one host and a local filesystem; never use NFS or sync folders.");
@@ -267,7 +274,41 @@ try {
         console.log(JSON.stringify(report, null, 2));
         break;
       }
-      if (!["maintain", "migrate", "history", "recall", "embed", "stats", "diagnose"].includes(action)) throw new Error("memory requires maintain, migrate, migrate-db, history, recall, embed, stats or diagnose.");
+      if (action === "vectors") {
+        const flags = commandFlags(2, ["--path", "--project", "--scope", "--memory", "--model"], ["--prune", "--dry-run", "--json"]);
+        if (flags["--scope"] !== undefined && flags["--scope"] !== "global") throw new Error("--scope must be global; use --project for project memory.");
+        if (flags["--project"] && flags["--scope"]) throw new Error("Choose --project or --scope global, not both.");
+        if ((flags["--model"] !== undefined || flags["--dry-run"]) && !flags["--prune"]) throw new Error("--model and --dry-run only apply with --prune.");
+        if (flags["--memory"] !== undefined && (flags["--prune"] || flags["--project"] || flags["--scope"])) throw new Error("--memory shows one memory's vectors; it takes no other selector.");
+        const vectors = await import("../lib/vector-store.mjs");
+        const { openVaultMemoryDb, openVaultMemoryDbReadOnly } = await import("../lib/memory-db.mjs");
+        const { requireProject } = await import("../lib/memory-store.mjs");
+        const namespace = flags["--project"] ? { scope: "project", project: await requireProject(targetVaultPath, { project: flags["--project"] }) } : flags["--scope"] ? { scope: "global" } : { scope: "vault" };
+        const show = (value, text) => console.log(flags["--json"] ? JSON.stringify(value, null, 2) : text);
+        if (flags["--prune"]) {
+          const db = await openVaultMemoryDb(targetVaultPath, { existing: true });
+          if (!db) throw new Error("This vault has no memory database yet.");
+          const result = vectors.pruneVectors(db, { ...namespace, model: flags["--model"] ?? null, dryRun: Boolean(flags["--dry-run"]) });
+          const perModel = Object.entries(result.models).map(([name, counts]) => `  ${name}: ${Object.entries(counts).filter(([, n]) => n).map(([kind, n]) => `${n} ${kind === "model" ? "of the dropped model" : kind}`).join(", ")}`);
+          show(result, [`${result.dryRun ? "Would delete" : "Deleted"} ${result.matched} vectors.`, ...perModel].join("\n"));
+          break;
+        }
+        // Inspection only reads: SQLite gets the same read-only connection the evaluator uses.
+        const store = await openVaultMemoryDbReadOnly(targetVaultPath);
+        if (!store) throw new Error("This vault has no memory database yet.");
+        try {
+          if (flags["--memory"] !== undefined) {
+            if (!/^[1-9]\d*$/.test(flags["--memory"])) throw new Error("--memory must be a positive memory id.");
+            const entries = vectors.memoryVectors(store.db, Number(flags["--memory"]));
+            show(entries, entries.length ? entries.map((entry) => `${entry.model}  dim ${entry.dim}  ${entry.status}  embedded ${entry.createdAt}`).join("\n") : `memory:${flags["--memory"]} has no stored vectors.`);
+          } else {
+            const inventory = vectors.vectorInventory(store.db, namespace);
+            show(inventory, vectors.renderVectorInventory(inventory));
+          }
+        } finally { store.close(); }
+        break;
+      }
+      if (!["maintain", "migrate", "history", "recall", "embed", "stats", "diagnose"].includes(action)) throw new Error("memory requires maintain, migrate, migrate-db, history, recall, embed, vectors, stats or diagnose.");
       const values = ["--project", "--path"];
       if (["maintain", "history", "recall"].includes(action)) values.push("--scope", "--role");
       if (action === "history") values.push("--from", "--to", "--week", "--kind", "--offset");
@@ -318,7 +359,7 @@ try {
     }
 
     case "tidy": {
-      const flags = commandFlags(1, ["--path", "--limit", "--accept", "--merge", "--drop", "--fix-links", "--expect", "--undo"], ["--plan", "--apply", "--json", "--backups"]);
+      const flags = commandFlags(1, ["--path", "--limit", "--accept", "--merge", "--drop", "--fix-links", "--expect", "--undo", "--project"], ["--plan", "--apply", "--json", "--backups", "--wiki"]);
       const tidy = await import("../lib/vault-tidy.mjs");
       const show = (value, text) => console.log(flags["--json"] ? JSON.stringify(value, null, 2) : text);
       const editing = flags["--plan"] || flags["--apply"];
@@ -327,6 +368,8 @@ try {
       if (planOnly.length && !editing) throw new Error(`${planOnly.join(", ")} need --plan or --apply.`);
       if (flags["--expect"] !== undefined && !flags["--apply"]) throw new Error("--expect only applies with --apply.");
       if ((flags["--undo"] !== undefined || flags["--backups"]) && (editing || planOnly.length)) throw new Error("--undo and --backups cannot be combined with --plan or --apply.");
+      if (flags["--wiki"] && (editing || flags["--undo"] !== undefined || flags["--backups"])) throw new Error("--wiki is a read-only audit; it cannot be combined with --plan, --apply, --undo or --backups.");
+      if (flags["--project"] !== undefined && !flags["--wiki"]) throw new Error("--project only applies with --wiki.");
       if (flags["--backups"]) {
         const backups = await tidy.listTidyBackups(targetVaultPath);
         show(backups, backups.length ? backups.map((item) => `${item.id}  ${item.files} notes${item.aliases ? " + aliases" : ""}  ${item.at ?? ""}`).join("\n") : "No tidy backups.");
@@ -339,7 +382,7 @@ try {
       }
       if (flags["--limit"] !== undefined && !/^(?:[1-9]\d?|100)$/.test(flags["--limit"])) throw new Error("--limit must be an integer from 1 to 100.");
       if (!editing) {
-        const report = await tidy.auditVault(targetVaultPath, { limit: flags["--limit"] === undefined ? 25 : Number(flags["--limit"]) });
+        const report = await tidy.auditVault(targetVaultPath, { limit: flags["--limit"] === undefined ? 25 : Number(flags["--limit"]), wiki: flags["--wiki"] ? { project: flags["--project"] ?? null } : null });
         await tidy.recordTidyAudit(targetVaultPath, report);
         show(report, tidy.renderTidyReport(report));
         break;
@@ -363,6 +406,63 @@ try {
         ...(result.id ? [`Backup ${result.id}. Undo with: vault-cli tidy --path '${path.resolve(targetVaultPath)}' --undo ${result.id}`] : []),
         ...result.refused.map((item) => `  refused ${item.path}: ${item.reason}`),
       ].join("\n"));
+      break;
+    }
+
+    case "eval": {
+      if (args[1] !== "retrieval") throw new Error("Usage: vault-cli eval retrieval [options]; see vault-cli --help.");
+      const flags = commandFlags(2, ["--path", "--cases", "--project", "--as-of", "--save-baseline", "--compare"], ["--json", "--validate", "--fail-on-regression", "--force"]);
+      const evaluation = await import("../lib/retrieval-eval.mjs");
+      const json = Boolean(flags["--json"]);
+      const show = (value, text) => console.log(json ? JSON.stringify(value, null, 2) : text);
+      if (flags["--validate"] && ["--save-baseline", "--compare", "--as-of", "--fail-on-regression", "--force"].some((name) => flags[name] !== undefined)) {
+        throw new Error("--validate checks the case file only; it takes --cases, --project, --path and --json.");
+      }
+      if (flags["--fail-on-regression"] && flags["--compare"] === undefined) throw new Error("--fail-on-regression needs --compare <name>.");
+      if (flags["--force"] && flags["--save-baseline"] === undefined) throw new Error("--force only applies with --save-baseline.");
+      if (flags["--save-baseline"] !== undefined && !flags["--force"] && await stat(evaluation.baselineFile(targetVaultPath, flags["--save-baseline"])).then(() => true, () => false)) {
+        throw new Error(`Baseline '${flags["--save-baseline"]}' already exists; pass --force to replace it.`);
+      }
+      let now = new Date();
+      if (flags["--as-of"] !== undefined) {
+        now = new Date(flags["--as-of"]);
+        if (!/^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:\d{2}))?$/.test(flags["--as-of"]) || !Number.isFinite(now.getTime())) throw new Error("--as-of must be YYYY-MM-DD or an ISO 8601 timestamp with a zone.");
+      }
+      const casesFile = flags["--cases"] === undefined ? evaluation.defaultCasesFile(targetVaultPath) : path.resolve(flags["--cases"]);
+      let text;
+      try { text = await readFile(casesFile, "utf8"); } catch (error) {
+        if (error.code === "ENOENT") throw new Error(`No case file at ${casesFile}. Write one JSON case per line there, or pass --cases <file>.`);
+        throw error;
+      }
+      const parsed = evaluation.parseCases(text);
+      const cases = flags["--project"] === undefined ? parsed.cases : parsed.cases.filter((item) => item.project === flags["--project"]);
+      if (flags["--project"] !== undefined && cases.length === 0) throw new Error(`No case in ${casesFile} names project '${flags["--project"]}'.`);
+      const formatProblems = (problems) => problems.map((item) => `  line ${item.line}${item.id ? ` (${item.id})` : ""}: ${item.target ? `${item.target}: ` : ""}${item.message}`).join("\n");
+      if (flags["--validate"]) {
+        const targets = await evaluation.checkTargets(targetVaultPath, cases);
+        const ok = parsed.errors.length === 0 && targets.length === 0;
+        show({ file: casesFile, cases: cases.length, errors: parsed.errors, unresolvedTargets: targets },
+          ok ? `${cases.length} cases in ${casesFile} are valid and every target resolves.`
+            : [`${casesFile}: ${parsed.errors.length} format problems, ${targets.length} unresolved targets.`, formatProblems([...parsed.errors, ...targets])].join("\n"));
+        if (!ok) process.exitCode = 1;
+        break;
+      }
+      if (parsed.errors.length) throw new Error(`${casesFile} has ${parsed.errors.length} format problems; nothing was run.\n${formatProblems(parsed.errors)}`);
+      if (cases.length === 0) throw new Error(`${casesFile} contains no cases.`);
+      const report = await evaluation.runRetrievalEval(targetVaultPath, cases, { now, filter: flags["--project"] === undefined ? null : { project: flags["--project"] } });
+      const output = { report };
+      const textParts = [evaluation.renderReport(report)];
+      if (flags["--compare"] !== undefined) {
+        const baseline = evaluation.loadBaseline(targetVaultPath, flags["--compare"]);
+        output.comparison = evaluation.compareRuns(baseline.report, report);
+        textParts.push("", evaluation.renderComparison(output.comparison, flags["--compare"]));
+        if (flags["--fail-on-regression"] && output.comparison.regressed > 0) process.exitCode = 1;
+      }
+      if (flags["--save-baseline"] !== undefined) {
+        output.baseline = evaluation.saveBaseline(targetVaultPath, flags["--save-baseline"], report, { force: Boolean(flags["--force"]) });
+        textParts.push("", `Saved baseline '${flags["--save-baseline"]}' to ${output.baseline}.`);
+      }
+      show(output, textParts.join("\n"));
       break;
     }
 

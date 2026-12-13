@@ -94,11 +94,13 @@ export const TOOLS = [
   },
   {
     name: "tidy",
-    description: "Read-only audit of tags and links across the vault's Markdown notes: tag names that differ only by case or hyphenation, singular/plural pairs, probable typos, names that contain each other, tags that always appear together or only repeat the note's folder, broken, fixable and ambiguous links, orphan notes, and the tags of SQLite memories. With plan, previews a cleanup (which notes would change) and returns the exact vault-cli command the user can run to apply it. Never edits anything: applying is done by the user with vault-cli tidy --apply, which backs up every file and can be undone. Records the audit time for the diagnose reminder.",
+    description: "Read-only audit of tags and links across the vault's Markdown notes: tag names that differ only by case or hyphenation, singular/plural pairs, probable typos, names that contain each other, tags that always appear together or only repeat the note's folder, broken, fixable and ambiguous links, orphan notes, and the tags of SQLite memories. With wiki, also lints curated wiki notes (projects/<id>/wiki, shared/knowledge and configured roots): missing or invalid frontmatter, duplicate ids, aliases naming several notes, notes missing from their index, index links to missing notes, fact lines without source markers where a note asks for them, empty sources, stale reviews, superseded notes without a successor, open CONFLICT lines and large notes without an entry section. With plan, previews a cleanup (which notes would change) and returns the exact vault-cli command the user can run to apply it. Never edits anything: applying is done by the user with vault-cli tidy --apply, which backs up every file and can be undone. Records the audit time for the diagnose reminder.",
     inputSchema: {
       type: "object",
       properties: {
         limit: { type: "integer", minimum: 1, maximum: 100, description: "Items shown per list (default 25)." },
+        wiki: { type: "boolean", description: "Also lint curated wiki notes. Report only." },
+        project: { type: "string", pattern: "^[a-z0-9][a-z0-9-]*$", description: "With wiki, lint only this project's notes." },
         plan: {
           type: "object",
           description: "Preview a cleanup. Nothing is changed.",
@@ -113,7 +115,9 @@ export const TOOLS = [
     },
     handler: async (args, ctx) => {
       const limit = args.limit ?? 25;
-      const audit = await auditVault(ctx.vault, { limit });
+      if (args.project !== undefined && !args.wiki) throw new VaultToolError("invalid_arguments", "project only applies with wiki.");
+      if (args.wiki && args.plan) throw new VaultToolError("invalid_arguments", "wiki is a read-only lint; call tidy with wiki and with plan separately.");
+      const audit = await auditVault(ctx.vault, { limit, wiki: args.wiki ? { project: args.project ?? null } : null });
       await recordTidyAudit(ctx.vault, audit);
       if (!args.plan) return audit;
       const options = { accept: args.plan.accept ?? ["spelling"], merge: args.plan.merge ?? [], drop: args.plan.drop ?? [], fixLinks: args.plan.fixLinks ?? "none" };

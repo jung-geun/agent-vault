@@ -11,7 +11,8 @@ import { embedTexts, resolveEmbedder } from "../lib/embeddings.mjs";
 import { closeMemoryDbs, getEmbeddings, getMemory, insertMemory, memoryDbFile, openMemoryDb, searchMemories, setStatus } from "../lib/memory-db.mjs";
 import { diagnoseMemory, memoryStats } from "../lib/memory-inspect.mjs";
 import { publicSettings, saveSettings, SettingsError } from "../lib/settings.mjs";
-import { similarRank } from "../lib/similar-search.mjs";
+import { longMemorySearch, rankLongSearch, rankRecall, recallMemory } from "../lib/memory-tiers.mjs";
+import { embedMemoryScope, similarRank } from "../lib/similar-search.mjs";
 import { initVault } from "../lib/vault-core.mjs";
 import { createProject } from "../lib/memory-store.mjs";
 
@@ -322,4 +323,63 @@ test("stats scope coverage and diagnose health are read-only (ok, info, warn)", 
   assert.match(warn.fix, /loopback server/);
   assert.equal(server.state.posts.length, postCount);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM memory_embeddings").get().n, 1);
+});
+
+test("rankRecall and rankLongSearch leave read counts and embeddings untouched; the counted tools still count", async (t) => {
+  const { vault, db } = await fixture(t);
+  const server = await fakeServer(t);
+  for (const title of ["Deploy guide", "Deploy book", "Database setup"]) insert(db, title, `Notes for ${title} deploy release`);
+  await saveSettings(vault, http(server.endpoint));
+  const reads = () => ({ ...db.prepare("SELECT SUM(read_count) AS n, COUNT(last_read_at) AS touched FROM memories").get() });
+  const vectors = () => db.prepare("SELECT COUNT(*) AS n FROM memory_embeddings").get().n;
+  const global = { scope: "global", query: "deploy release" };
+
+  const keyword = await rankRecall(vault, global);
+  const regex = await rankLongSearch(vault, { ...global, mode: "regex", query: "deploy" });
+  const similar = await rankRecall(vault, { ...global, mode: "similar" }, { backfill: false });
+  assert.ok(keyword.results.length && regex.results.length && similar.results.length);
+  assert.equal(similar.search.method, "chars");
+  assert.equal(similar.search.pending, 3);
+  assert.deepEqual(reads(), { n: 0, touched: 0 });
+  assert.equal(vectors(), 0);
+  assert.equal(server.state.posts.length, 0);
+
+  const counted = await recallMemory(vault, { ...global, mode: "similar" });
+  assert.equal(counted.search.method, "embedding");
+  assert.equal(vectors(), 3);
+  await longMemorySearch(vault, { scope: "global", query: "deploy" });
+  assert.equal(reads().n, counted.results.length + 3);
+});
+
+test("embedding search scans every stored vector, not only the newest 500 candidates", async (t) => {
+  const { vault, db } = await fixture(t);
+  const server = await fakeServer(t);
+  await saveSettings(vault, http(server.endpoint, "all-minilm:latest", { backfillPerCall: 2 }));
+  // The only database note is older than 600 newer fillers, so it is outside the capped candidate set.
+  const old = insert(db, "Database migration guide", "Run the database migration before release", {}, new Date("2025-01-01T00:00:00Z"));
+  for (let index = 0; index < 600; index++) insert(db, `Filler ${index}`, `Routine note number ${index}`, {}, new Date(Date.UTC(2026, 0, 1, 0, index)));
+  assert.deepEqual(await embedMemoryScope(vault, { scope: "global", limit: 1000 }), { model: "all-minilm:latest", embedded: 601, remaining: 0 });
+
+  const found = await longMemorySearch(vault, { scope: "global", query: "database", mode: "similar", method: "embedding", limit: 3 });
+  assert.equal(found.results[0].id, old.id);
+  assert.equal(found.results[0].content, "Run the database migration before release");
+  assert.deepEqual([found.search.method, found.search.candidates, found.search.scanned, found.search.embedded, found.search.pending, found.search.truncated], ["embedding", 601, 601, 601, 0, false]);
+  // Character similarity still reads the capped candidates and says so.
+  const chars = await longMemorySearch(vault, { scope: "global", query: "database", mode: "similar", method: "chars", limit: 3 });
+  assert.deepEqual([chars.search.candidates, chars.search.truncated], [500, true]);
+  assert.ok(!chars.results.some((row) => row.id === old.id));
+
+  // Three vectors gone (one old, two new), backfill 2 per call: auto falls back with the whole-store count, then catches up.
+  const remove = db.prepare("DELETE FROM memory_embeddings WHERE memory_id = ?");
+  for (const id of [old.id, old.id + 1, old.id + 2]) remove.run(id);
+  const partial = await longMemorySearch(vault, { scope: "global", query: "database", mode: "similar", limit: 3 });
+  assert.deepEqual([partial.search.method, partial.search.fallback, partial.search.pending], ["chars", "embeddings incomplete: 1 of 601 candidates pending", 1]);
+  const caught = await longMemorySearch(vault, { scope: "global", query: "database", mode: "similar", limit: 3 });
+  assert.deepEqual([caught.search.method, caught.results[0].id], ["embedding", old.id]);
+
+  // A stored vector that decodes to non-finite numbers counts as missing and is re-embedded, never ranked.
+  db.prepare("UPDATE memory_embeddings SET vector = ? WHERE memory_id = ?").run(Buffer.alloc(16 * 4, 0xff), old.id);
+  const repaired = await longMemorySearch(vault, { scope: "global", query: "database", mode: "similar", limit: 1 });
+  assert.deepEqual([repaired.search.method, repaired.results[0].id], ["embedding", old.id]);
+  assert.ok(getEmbeddings(db, "all-minilm:latest", [old.id]).get(old.id).vector.every((byte) => byte !== 0xff));
 });

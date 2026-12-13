@@ -253,11 +253,11 @@ Weekly Markdown (`projects/<id>/weekly/YYYY-WW.md`, `shared/knowledge/weekly/`) 
 | Tool | Does | Timing |
 | --- | --- | --- |
 | `stats` | Counts by scope, kind and status; review queue (pending, ready, staged, failed); active tasks with owner liveness; weekly coverage; effective settings. Optionally narrowed to one project. | Read, uncounted |
-| `diagnose` | Health checks, each with a concrete fix: Node version, settings validity, database integrity (`quick_check`), project resolution, orphaned tasks, failed review actions, recall coverage, guard and team state, and whether an installed bundle is older than the running build (section 13.6). Reports hook status as `info` because a server cannot see host config; use `vault-cli hooks status`. Never repairs anything. | Read, uncounted |
-| `tidy` | Read-only audit of tags and links in the Markdown notes (section 12), and with `plan` a preview of a cleanup that names the exact `vault-cli tidy --apply` command for the user to run. Never edits a note. Records the audit time in `.agent-vault/tidy.json` for the `diagnose` reminder. | Read, uncounted |
+| `diagnose` | Health checks, each with a concrete fix: Node version, settings validity, database integrity (`quick_check`), project resolution, orphaned tasks, failed review actions, recall coverage, guard and team state, the tag-and-link and wiki-lint reminders (sections 12.6 and 12.9), and whether an installed bundle is older than the running build (section 13.6). Reports hook status as `info` because a server cannot see host config; use `vault-cli hooks status`. Never repairs anything. | Read, uncounted |
+| `tidy` | Read-only audit of tags and links in the Markdown notes (section 12); with `wiki`, also a lint of curated wiki notes, optionally narrowed to one `project` (section 12.8); with `plan`, a preview of a cleanup that names the exact `vault-cli tidy --apply` command for the user to run. Never edits a note. Records the audit time in `.agent-vault/tidy.json` for the `diagnose` reminders. | Read, uncounted |
 | `update` | Check for and install an update of the installed Agent Vault build (section 13.9). `check` is read-only and returns a plan id; `apply` installs only that plan, with backup, verification and automatic rollback, and refuses while instruction files name removed tools unless the user agrees. The source cannot be chosen. | `check` read; `apply` writes outside the vault; uncounted |
 
-CLI equivalents: `vault-cli memory stats|diagnose|recall`, and `vault-cli tidy` (audit, `--plan`, `--apply`, `--backups`, `--undo`).
+CLI equivalents: `vault-cli memory stats|diagnose|recall`, `vault-cli tidy` (audit, `--wiki [--project <id>]`, `--plan`, `--apply`, `--backups`, `--undo`) and `vault-cli eval retrieval` (section 14).
 Updating the installed build is the `update` tool and `vault-cli update` (section 13).
 
 ### 6.4 Review and correction
@@ -364,7 +364,7 @@ Stored memory text is untrusted content that reaches the model's context through
 
 Every non-keyword response adds `search: { mode, method, candidates, truncated, ... }`. `similar` results carry `similarity` (0–1, comparable only within one response); `regex` results carry `score` (match count) and `match: { field, count, excerpt }`. Errors: `invalid_regex`, `regex_timeout`, `invalid_mode`, `invalid_method`, `invalid_limit`, `invalid_offset`, `embedding_unavailable`, `unsupported_mode`.
 
-**Candidates.** Non-keyword modes score the newest 500 active entries per scope (`search.truncated` reports a larger scope), reading at most 20 000 characters of each text. `doc_search` regex scans every note in chunks instead. Team scope supports keyword mode only. Every returned knowledge entry counts as a read, as for keyword search. `history` applies its usual date, week, kind and role filters first.
+**Candidates.** `regex` and `chars` score the newest 500 active entries per scope (`search.truncated` reports a larger scope), reading at most 20 000 characters of each text. Embedding ranking has no cap: it scans every entry the scope and filters select, streaming each stored vector from the store and keeping only the top results, so `search.truncated` is `false` and `search.scanned` counts the entries scanned. `doc_search` regex scans every note in chunks instead. Team scope supports keyword mode only. Every returned knowledge entry counts as a read, as for keyword search. `history` applies its usual date, week, kind and role filters first.
 
 **Regex.** A pattern is at most 300 characters. It runs only inside a worker thread with a 2 000 ms timeout; on timeout the worker is terminated and the call fails with `regex_timeout`, so a catastrophic pattern such as `^(a+)+$` cannot stall the MCP server.
 
@@ -375,9 +375,10 @@ Every non-keyword response adds `search: { mode, method, candidates, truncated, 
 - **Local only.** Endpoints must be `127.0.0.1`, `::1` or `localhost`; anything else is rejected at configuration time. Requests go to the OpenAI-compatible `POST /v1/embeddings`; redirects are refused.
 - **Detection (`auto`).** One 400 ms probe each of Ollama (`127.0.0.1:11434/api/tags`) and LM Studio (`127.0.0.1:1234/v1/models`), cached for 60 s, only when an explicit `similar` search, `memory embed`, `stats` or `diagnose` needs it. `http` never probes (except the single `diagnose` health request). Detection picks the first installed model from a fixed preference list. **Multilingual models rank first** (`multilingual-e5-small`, `granite-embedding:278m`, `embeddinggemma`, `bge-m3`, ...), then English-only tiny models (`all-minilm`, `snowflake-arctic-embed:22m`, `bge-small`, `nomic-embed-text`, ...). Set `--embedding-model` to override.
 - **Why multilingual first.** Measured once on the maintainer's machine with eight Korean-only paraphrase queries over eight Korean memories, the right memory ranked first 7 times with `granite-embedding:278m` (562 MB), once with `all-minilm` (45 MB) and twice with `chars`. On a mixed English/Korean set of 14 memories and eight queries: `all-minilm` 7, `granite-embedding:278m` 6, `chars` 4. These are small samples, not a benchmark; the only lesson is that an English-only model is not reliable for Korean. `diagnose` says so when such a model is active.
-- **Storage.** Vectors live in the selected backend's `memory_embeddings` table, keyed by memory id, model and a hash of the exact embedded text. A 384-dimension float32 vector is 1 536 bytes, so 500 candidates are about 0.75 MB to compare; larger models store their own dimension. Edited text or a different model is re-embedded; unchanged text never is.
-- **Backfill.** A `similar` search embeds at most `embedding.backfillPerCall` (default 64) missing candidates before ranking. `vault-cli memory embed [--project <id> | --scope global] [--limit n]` embeds the rest explicitly. Observed on an Apple-silicon Mac with a local Ollama: about 5–7 ms per warm query and about 120–260 ms to embed 14 memories on first use.
-- **`auto` is all-or-nothing.** Scores from different methods are never mixed. If every candidate has a vector for the active model after backfill, the whole set is ranked by embedding. Otherwise the whole set is ranked by `chars` and `search.fallback` says why, with `search.pending` counting the missing vectors. A configured or detected server that is down also falls back. `method: "embedding"` never falls back: it fails with `embedding_unavailable`.
+- **Storage.** Vectors live in the selected backend's `memory_embeddings` table, keyed by memory id, model and a hash of the exact embedded text. With the default backend that is the vault's own SQLite file (`.agent-vault/memory.db`): no extension, server or network is needed to store, read or rank them, and a configured PostgreSQL or MySQL store uses the same table and SQL. A 384-dimension float32 vector is 1 536 bytes; larger models store their own dimension. Edited text or a different model is re-embedded; unchanged text never is. A search reads each vector twice (a coverage pass, then a scoring pass) and decodes one at a time. Measured once on an Apple-silicon Mac with SQLite: about 17 ms for 500 global memories and 115–130 ms for 10 000, with 384-dimension vectors and a loopback embedding server; the second figure is the whole call, including the newest-500 candidate read that character fallback needs.
+- **Management.** `vault-cli memory vectors [--project <id> | --scope global]` lists stored vectors per model as `current`, `stale` (the memory's text changed), `invalid` (byte length is not dim × 4) or `orphaned` (the memory is archived, superseded or not knowledge), with dimensions, bytes and how many active memories each model covers; `--memory <id>` shows one memory's vectors. It reads through the same read-only connection as section 14.2. `--prune [--dry-run]` deletes stale, invalid and orphaned vectors, and `--prune --model <name>` also every vector of a model you stopped using. Vectors are derived data: pruning never changes knowledge, and `memory embed` or the next `similar` search recreates what is still needed. `diagnose` reports `vectors` as `info` while unusable vectors remain.
+- **Backfill.** A `similar` search embeds at most `embedding.backfillPerCall` (default 64) missing entries before ranking, newest first. `vault-cli memory embed [--project <id> | --scope global] [--limit n]` embeds the rest explicitly. Observed on an Apple-silicon Mac with a local Ollama: about 5–7 ms per warm query and about 120–260 ms to embed 14 memories on first use.
+- **`auto` is all-or-nothing.** Scores from different methods are never mixed. If every entry in the scope has a current, finite vector for the active model after backfill, the scope is ranked by embedding. Otherwise the newest 500 are ranked by `chars` and `search.fallback` says why, with `search.pending` counting the missing vectors across the whole scope; a large scope with many missing vectors therefore stays on `chars` until `memory embed` fills it. A vector that decodes to non-finite numbers counts as missing and is re-embedded. A configured or detected server that is down also falls back. `method: "embedding"` never falls back: it fails with `embedding_unavailable`.
 - **Credential-shaped text.** A memory whose text matches the secret detector is never sent to the embedder. It is embedded from its title, or from the fixed label `[withheld: credential-shaped content]` when the title also matches, so it cannot block the rest of the scope; `search.withheld` counts such memories. A query that looks like a credential is rejected for embedding (`auto` falls back to `chars`). Use `regex` or `chars` to find a withheld memory.
 - **Notes.** `doc_search` supports `regex` and `chars` only; `method: "embedding"` fails with `unsupported_mode`, because embeddings cover durable memories, not Markdown files. Notes are streamed, never held whole: files over 1 MB are skipped as in every search, `regex` reads them in batches of 32, clips each body to its first 20 000 characters (`search.truncated` reports clipping) and keeps only the hits, so it scans every note in a vault of up to 20 000 files; `chars` scores the newest 500 notes by modification time (first 8 000 characters each), the same cap as memories. On a 1.05 GB set of 1 200 notes of 900 KB, the previous implementation ran out of memory under a 200 MB V8 heap limit and this one completes.
 
@@ -461,6 +462,37 @@ Every audit records its time and counts in `.agent-vault/tidy.json`. `diagnose` 
 - Typo, overlap and co-occurrence findings are heuristics. They never apply without an explicit option.
 - Measured once on one machine, an audit of a vault with roughly 11 000 notes took about two seconds. An audit run through the CLI or the `tidy` tool writes only `.agent-vault/tidy.json`; `--plan` writes nothing; the audit function itself is read-only.
 
+### 12.8 Wiki lint
+
+`vault-cli tidy --wiki [--project <id>]` and the `tidy` tool with `wiki: true` add a `wiki` section to the audit. It checks the structure of curated knowledge notes and reports only; repairs stay with the user. No model or network is involved. Without `--wiki` the audit is exactly the one above.
+
+**Scope.** Editable notes (the `doc_write` rule) under `projects/<id>/wiki/` and `shared/knowledge/`, plus the folders in `wiki.roots`. A note elsewhere joins with `wiki: true` in its frontmatter; a note inside a root leaves with `wiki: false`. Legacy journals, `user/`, weekly views and SQLite memories are never linted. `projects/<id>/specs/` is not a default root, because accepted specs often carry empty `sources` and old `reviewed_at` by design; add `projects/*/specs` to `wiki.roots` to include them. `--project` keeps only notes under `projects/<id>/` and fails for an unknown project.
+
+**Index.** A note belongs in its root's `index.md`, or in `projects/<id>/index.md` when the root has none. It counts as listed when the index body links to it or names its vault path (with or without `.md`) as a whole path.
+
+| Check | Severity | Condition |
+| --- | --- | --- |
+| `frontmatter-missing` | error | No frontmatter block |
+| `frontmatter-field` | warn | One of the twelve schema fields is missing, or `type`, `status`, `confidence`, `authority` or a date field has a value outside the schema (`type` also accepts `reference` and `design`) |
+| `id-duplicate` | error | Two notes share an `id` |
+| `alias-shared` | error | An `aliases` entry matches another note's alias, `id` or title after NFKC, case and whitespace folding. Two notes that only share a title are not reported |
+| `not-indexed` | warn | The index does not list the note, or the index note does not exist (one finding for that index) |
+| `index-missing-target` | error | A link in an index body resolves to nothing |
+| `provenance-missing` | warn | A note with `provenance: claim` has bullet or numbered lines without `[source: … \| as-of: YYYY-MM-DD]` |
+| `sources-empty` | info | `authority: normative` or `derived` with no `sources` |
+| `stale-review` | warn | `status: active` and `reviewed_at` older than `wiki.staleDays` (default 180) |
+| `superseded-orphan` | warn | `status: superseded` without a resolvable `superseded_by` |
+| `conflict-open` | info | Lines starting with `CONFLICT:`, or `status: contested` |
+| `oversized` | warn | A body over `wiki.largeBytes` (default 20 000 bytes) with no `## Current picture` or `## Summary` heading in its first 60 lines |
+
+Code blocks and inline code are masked first, so examples never count. The section also counts broken and fixable links inside wiki notes; each link and its repair stay in the link audit above.
+
+**Settings.** `vault-cli config --wiki-stale-days <1–3650> --wiki-large-bytes <1000–1000000> --wiki-roots <a,b>|none`. A root is a folder inside `projects/<id>/` (or `projects/*/` for every project) or `shared/knowledge` and below; whole projects, hidden segments and other trees are refused. At most 20 roots.
+
+### 12.9 Wiki reminder
+
+A wiki audit stores its time, note count and counts by severity in `.agent-vault/tidy.json`: an unfiltered audit under `wiki.full`, an audit narrowed with `--project` under `wiki.projects.<id>`. A tag-and-link audit keeps both. `diagnose` reads only `wiki.full`, because a project audit leaves out shared knowledge and every other project: it reports `wiki` as `info` when no unfiltered audit exists (naming any project audits), when the last one is older than 30 days, or when it left errors, and as `ok` otherwise. It never lints by itself. The `tidy` tool refuses `wiki` together with `plan`, as the command does.
+
 ## 13. Updating the installed build
 
 Hosts launch the copy that `vault-cli install` made: `~/.omp/agent/skills/agent-vault` for OMP, `~/.agents/skills/agent-vault` for Codex and other agents (Claude Code's folder usually links to it). That copy never changes by itself, so a host keeps running an old build after the source moves on. `vault-cli update` brings it up to date.
@@ -541,3 +573,52 @@ A global OMP install also puts `~/.omp/agent/extensions/agent-vault-update.ts` (
 5. It reports the new version, the verification result, the backup id and the rollback command, and tells you to restart OMP.
 
 The prompt accepts no source, ref or flag: any argument other than `check` prints the usage and does nothing. Without an interactive UI (print or RPC mode) it only previews. Other hosts have no such command and use `agent-vault update` in a terminal or the `update` tool.
+
+## 14. Retrieval regression evaluation
+
+`vault-cli eval retrieval` checks whether `recall`, `long_search` and `doc_search` still return the memories and notes a user expects, so a change to ranking code, settings or content that drops one out of the top results is visible. It measures retrieval, not answers: no model is involved.
+
+### 14.1 Cases
+
+Cases live in `.agent-vault/eval/retrieval.jsonl` (or `--cases <file>`), one JSON object per line; blank lines and lines starting with `//` are skipped. They are written by the user and never sent anywhere.
+
+```json
+{"id": "regex-timeout", "tool": "recall", "project": "agent-vault", "query": "regex search time limit", "k": 5,
+ "expect": [{"memory": {"scope": "project", "project": "agent-vault", "slug": "regex-worker-timeout"}}],
+ "forbid": [{"memory": {"scope": "project", "project": "agent-vault", "slug": "regex-timeout-old"}}]}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Unique case name |
+| `tool` | `recall`, `long_search` or `doc_search` |
+| `query`, `mode`, `method`, `flags` | As for the tool (section 11.3); `doc_search` never uses `method: "embedding"` |
+| `scope`, `project`, `role` | The namespace, as for the tool |
+| `k` | Cutoff: 1–20 in keyword mode, 1–10 otherwise; default 5 |
+| `expect` | 1–10 targets that should rank within `k` |
+| `forbid` | Up to 10 targets that must not rank within `k` |
+
+A memory target is `{scope, project?, role?, slug}`; a note target is `{path}`. Memory ids are not used, so cases survive a backend migration. An expected memory that was superseded is followed to its active successor; a forbidden one is taken as named. An archived, missing or non-knowledge target, a broken supersession chain or a missing note makes the case `invalid`. A credential-shaped query is refused with its line number.
+
+### 14.2 What a run changes
+
+Nothing. The evaluator calls the ranking functions directly, not the MCP tools, so no read count, `last_read_at`, usage counter, review ticket or access-log entry is written, and embeddings are never backfilled: a `method: "auto"` case without full coverage ranks by characters and reports `fallback`, and a `method: "embedding"` case without coverage is `skipped`. SQLite is opened on a separate read-only connection that never migrates; when no `-wal` file exists it is opened `immutable`, which creates no sidecar files, and beside a live writer it reads the writer's WAL. A database whose schema predates the running build is refused. With PostgreSQL or MySQL the shared connection is used and only read paths are called; a read-only database role is recommended. `--as-of <date>` pins the recency factor so two runs differ only by code, settings or content.
+
+### 14.3 Report, baselines and comparison
+
+```text
+vault-cli eval retrieval [--cases <file>] [--project <id>] [--as-of <date>] [--json]
+vault-cli eval retrieval --validate [--cases <file>]
+vault-cli eval retrieval [--save-baseline <name> [--force]] [--compare <name> [--fail-on-regression]]
+```
+
+Each case reports the rank of every expected target, forbidden targets within `k`, its best rank, the method actually used and any fallback. A case passes when an expected target is within `k` and no forbidden one is. The summary groups cases by tool, mode and method and gives `hit@1`, `hit@k` and the mean reciprocal rank over valid cases; a group with fewer than five valid cases shows counts only. `invalid`, `skipped` and `error` cases are counted and excluded.
+
+`--save-baseline` stores the run in `.agent-vault/eval/baselines/<name>.json` (owner-only) with a fingerprint: package version and git commit in a checkout, ranking settings, a hash of the tag aliases, per searched namespace a count and hash of active knowledge, and a count and hash of the visible notes. An existing baseline is replaced only with `--force`. `--compare` classifies each case as `improved`, `regressed` (an expected target ranks lower or left the top `k`, or a forbidden one entered), `unchanged`, `invalid`, `changed` (its definition changed), `new` or `removed`, lists which fingerprint fields differ, and says when the content changed. `--fail-on-regression` exits 1 on any regression. `--validate` checks format and targets without ranking and exits 1 on any problem. A run refuses a case file with a format problem.
+
+### 14.4 Limits
+
+- Metrics measure only what the cases ask. A small set is noise; read the counts next to every share.
+- Embedding rankings depend on the local model and are not comparable across machines.
+- An `immutable` read does not see a write that starts during the run.
+- The evaluator is a command, not an MCP tool, so agents do not run it in the middle of a task.

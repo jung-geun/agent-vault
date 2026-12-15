@@ -65,11 +65,19 @@ async function fakeServer(t) {
   return { endpoint, state, close };
 }
 
-function mapDiscovery(t, endpoint) {
+// Routes the fixed discovery URLs to `endpoint`. The Core AI port goes to `coreai` when given and is otherwise refused, so a server
+// running on the developer's machine never leaks into a test.
+const CORE_AI_PROBE = "http://127.0.0.1:11435/v1/models";
+function mapDiscovery(t, endpoint, { coreai } = {}) {
   const fetch = globalThis.fetch;
   const requested = [];
   const discovery = new Set(["http://127.0.0.1:11434/api/tags", "http://127.0.0.1:1234/v1/models"]);
   t.mock.method(globalThis, "fetch", (url, init) => {
+    if (url === CORE_AI_PROBE) {
+      if (!coreai) return Promise.reject(new TypeError("fetch failed"));
+      requested.push(url);
+      return fetch(`${coreai}/v1/models`, init);
+    }
     if (!discovery.has(url)) return fetch(url, init);
     requested.push(url);
     return fetch(`${endpoint}${new URL(url).pathname}`, init);
@@ -164,6 +172,25 @@ test("auto prefers a multilingual model over a lighter English-only one, and fal
   assert.equal((await resolveEmbedder(vault, { now: start + 60_001 })).model, "all-minilm:latest");
   server.state.tags = ["all-minilm:latest", "multilingual-e5-small:latest"];
   assert.equal((await resolveEmbedder(vault, { now: start + 120_002 })).model, "multilingual-e5-small:latest");
+  server.state.tags = ["multilingual-e5-small:latest", "granite-embedding:278m", "embeddinggemma:300m-qat-q4_0", "bge-m3:latest"];
+  assert.equal((await resolveEmbedder(vault, { now: start + 180_003 })).model, "embeddinggemma:300m-qat-q4_0");
+  server.state.tags = ["multilingual-e5-small:latest", "granite-embedding:278m"];
+  assert.equal((await resolveEmbedder(vault, { now: start + 240_004 })).model, "granite-embedding:278m");
+});
+
+test("auto prefers the Core AI server when it is running and falls back to Ollama when it is not", async (t) => {
+  const { vault } = await fixture(t);
+  const ollama = await fakeServer(t);
+  const coreai = await fakeServer(t);
+  ollama.state.tags = ["embeddinggemma:300m-qat-q4_0"];
+  coreai.state.models = ["embeddinggemma-2-coreai-ane"];
+  const requested = mapDiscovery(t, ollama.endpoint, { coreai: coreai.endpoint });
+  await saveSettings(vault, { embedding: { provider: "auto" } });
+  const start = Date.now();
+  assert.deepEqual(await resolveEmbedder(vault, { now: start }), { available: true, provider: "auto", endpoint: "http://127.0.0.1:11435", model: "embeddinggemma-2-coreai-ane" });
+  await coreai.close();
+  assert.deepEqual(await resolveEmbedder(vault, { now: start + 60_001 }), { available: true, provider: "auto", endpoint: "http://127.0.0.1:11434", model: "embeddinggemma:300m-qat-q4_0" });
+  assert.deepEqual(requested, ["http://127.0.0.1:11435/v1/models", "http://127.0.0.1:11435/v1/models", "http://127.0.0.1:11434/api/tags"]);
 });
 
 test("embedTexts batches, truncates, restores indexed order, and normalizes float32 results", async (t) => {

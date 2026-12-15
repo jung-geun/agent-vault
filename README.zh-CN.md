@@ -31,7 +31,7 @@ npx skills add jung-geun/agent-vault -g
 - **用户 persona：** 连同依据一起管理提问、编码、工作指示和工作时间的模式，用来调整回答和提问方式。当前请求始终优先，观察结果不会被当作事实或权限。
 - **可选的团队共享：** 只使用明确配置的团队存储，不会自动共享个人记忆。
 - **排序式回忆与健康检查：** `agent-vault recall` 按关键词对与任务描述相符的记忆排序，无需外部搜索服务。可选的自动回忆只会把结果作为背景信息附加到 Claude Code 和 Codex 的提示中，不会被当作指令。`agent-vault status` 会报告数量、审查队列以及每个问题的具体处理方法。
-- **正则、相似度与本地嵌入检索：** 检索支持 `regex` 和 `similar` 模式，返回前 5 条（最多 10 条）结果。`similar` 在本机有小型嵌入模型（Ollama 或 LM Studio，仅限回环地址）时使用它，否则使用字符相似度，因此没有模型也能使用。只有用 `similar` 检索时才会做嵌入。对中文、韩文等非英文笔记，请使用多语言模型（例如 `granite-embedding:278m`），而不是仅支持英文的模型。
+- **正则、相似度与本地嵌入检索：** 检索支持 `regex` 和 `similar` 模式，返回前 5 条（最多 10 条）结果。`similar` 在本机有小型嵌入模型（Ollama、LM Studio，或在 macOS 27 及以上使用 `integrations/coreai-embed` 中的 Neural Engine 服务器，仅限回环地址）时使用它，否则使用字符相似度，因此没有模型也能使用。只有用 `similar` 检索时才会做嵌入。对中文、韩文等非英文笔记，请使用多语言模型（例如 `embeddinggemma:300m-qat-q4_0`），而不是仅支持英文的模型。
 - **向量保存在你自己的 SQLite 文件中：** 嵌入向量默认在库的 SQLite 数据库中存储、读取和排序，无需扩展、向量服务器或网络；配置 PostgreSQL 或 MySQL 后则保存在同一张表中。`vault-cli memory embed` 登记缺失的向量，`vault-cli memory vectors` 按模型列出状态（current、stale、invalid），`--prune` 删除无法用于检索的向量或已停用模型的全部向量。recall 与长期记忆检索中的嵌入检索会扫描范围内全部有效知识向量；history 检索以及正则与字符相似度检索按范围读取最新的 500 条。
 - **标签与链接整理：** `vault-cli tidy` 会检查标签和链接，找出仅写法不同的重复标签、单复数、疑似拼写错误和相互重叠的标签，并报告失效、有歧义的链接和孤立笔记。`--plan` 预览整理方案，`--apply` 只修改 `doc_write` 可以替换的笔记（带备份，可用 `--undo` 还原）；日志、`user/` 和 SQLite 记忆只报告不改动。`diagnose` 每 30 天提醒一次。
 - **Wiki 检查：** `vault-cli tidy --wiki [--project <id>]` 检查 `projects/<id>/wiki/`、`shared/knowledge/` 及配置目录中的整理后笔记：缺失或无效的 frontmatter、重复的 `id`、指向多个笔记的别名、未列入索引的笔记、要求标注出处的笔记中缺少 `[source: … | as-of: …]`、过期的审阅、没有后继的已替代笔记、未解决的 `CONFLICT` 行，以及没有摘要小节的大笔记。它只报告不修改；`diagnose` 每 30 天或仍有错误时提醒重新运行。

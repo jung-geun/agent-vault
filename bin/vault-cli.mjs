@@ -16,7 +16,7 @@ function printUsage() {
 Agent LLM Wiki Vault CLI (agent-vault)
 
 Usage:
-  vault-cli setup [--mode manual|auto] [--project <id>] [--harness omp|claude|codex|generic] [--path <path>] [--json]
+  vault-cli setup [--mode manual|auto [--harness omp|claude|codex|generic] | --mode manual --project <id> [--title <title>]] [--path <path>] [--json]
   vault-cli config [--mode manual|auto] [--harness <name>] [--path <path>]
   vault-cli config --team-url <url> --team-id <id> [--token-env <name>] [--read-only]
   vault-cli config --team-file <absolute-local.sqlite> --team-id <id> [--read-only]
@@ -28,32 +28,36 @@ Usage:
   vault-cli config --embedding auto|off|http [--embedding-endpoint <loopback-url>] [--embedding-model <name>]
   vault-cli config [--wiki-stale-days 180] [--wiki-large-bytes 20000] [--wiki-roots projects/*/specs,...|none]
   vault-cli config --db-driver sqlite|postgres|mysql|mariadb [--db-url-env <name> | --db-url-file <absolute-path>]
-  vault-cli memory recall --query <text> [--project <id> | --scope global] [--role <role>] [--limit 5]
-  vault-cli memory embed [--project <id> | --scope global] [--limit 500] [--path <path>]
+  vault-cli config --guard block|off
+  vault-cli memory recall --query <text> [--project <id> | --scope global] [--role <role>] [--limit 5] [--path <path>]
+  vault-cli memory embed [--project <id> | --scope global | --all-projects] [--limit 500] [--path <path>]
   vault-cli memory vectors [--project <id> | --scope global | --memory <id>] [--json] [--path <path>]
-  vault-cli memory vectors --prune [--project <id> | --scope global] [--model <name>] [--dry-run] [--json]
+  vault-cli memory vectors --prune [--project <id> | --scope global] [--model <name>] [--dry-run] [--json] [--path <path>]
   vault-cli memory stats [--project <id>] [--path <path>]
   vault-cli memory diagnose [--project <id>] [--path <path>]
+  vault-cli memory tasks [--cancel <taskId>[,<taskId>...]] [--json] [--path <path>]
   vault-cli tidy [--wiki [--project <id>]] [--limit 25] [--json] [--path <path>]
-  vault-cli tidy --plan|--apply [--accept spelling,plural,typo|none] [--merge old=new,...] [--drop tag,...] [--fix-links safe|all] [--expect <planId>]
-  vault-cli tidy --backups | --undo <backupId>
+  vault-cli tidy --plan [--accept spelling,plural,typo|none] [--merge old=new,...] [--drop tag,...] [--fix-links safe|all] [--json] [--path <path>]
+  vault-cli tidy --apply [the same options] [--expect <planId>] [--json] [--path <path>]
+  vault-cli tidy --backups | --undo <backupId> [--json] [--path <path>]
   vault-cli eval retrieval [--cases <file>] [--project <id>] [--as-of <date>] [--json] [--path <path>]
-  vault-cli eval retrieval --validate [--cases <file>]
+  vault-cli eval retrieval --validate [--cases <file>] [--project <id>] [--json] [--path <path>]
   vault-cli eval retrieval [--save-baseline <name> [--force]] [--compare <name> [--fail-on-regression]]
   vault-cli hooks install|status|uninstall --host claude|codex [--local] [--dry-run] [--path <path>]
-  vault-cli memory history [--project <id> | --scope global] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--week YYYY-WW] [--query <text>]
+  vault-cli memory history [--project <id> | --scope global] [--role <role>] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--week YYYY-WW] [--kind <kind>] [--query <text>] [--limit <n>] [--offset <n>] [--path <path>]
   vault-cli persona [--project <id> | --scope global] [--path <path>]
   vault-cli memory maintain [--project <id> | --scope global] [--role <role>] [--path <path>]
-  vault-cli memory migrate --project <id> [--prune-legacy] [--path <path>]
+  vault-cli memory migrate (--project <id> | --all-projects) [--prune-legacy] [--path <path>]
   vault-cli memory migrate-db [--from-sqlite <path>] [--team] [--dry-run] [--path <path>]
   vault-cli init [--path <path>]
   vault-cli scaffold --project <id> [--title <title>] [--path <path>]
-  vault-cli status [--project <id>] [--path <path>]
+  vault-cli status [--project <id>] [--json] [--path <path>]
   vault-cli migrate --from-wiki <path> [--profile-source <relative-file>] [--path <path>]
   vault-cli migrate --from-repo <path> [--project <id>] [--path <path>]
   vault-cli install [--interactive] [--global | --local | --obsidian] [--agents omp,claude,universal,cursor] [--method copy|symlink]
+  vault-cli install --obsidian [--path <path>]
   vault-cli update                      (also: agent-vault update) show what would change, ask, then update from the GitHub 'main' archive
-  vault-cli update [--yes] [--from <directory> | --archive <file|https-url>] [--ref <branch|tag|commit>] [--local] [--dry-run] [--expect <planId>] [--no-verify] [--allow-downgrade] [--allow-same-version] [--json]
+  vault-cli update [--yes] [--from <directory> | --archive <file|https-url>] [--ref <branch|tag|commit>] [--local] [--dry-run] [--expect <planId>] [--no-verify] [--allow-downgrade] [--allow-same-version] [--json] [--path <path>]
   vault-cli update --backups | --rollback <backupId|latest>
 
 Options:
@@ -245,7 +249,7 @@ try {
     }
 
     case "config": {
-      const flags = commandFlags(1, ["--mode", "--harness", "--path", "--team-url", "--team-file", "--team-id", "--token-env", "--review-thresholds", "--stale-days", "--markdown-months", "--timezone", "--workday-start", "--persona", "--persona-min-observations", "--recall", "--recall-limit", "--recall-max-chars", "--embedding", "--embedding-endpoint", "--embedding-model", "--wiki-stale-days", "--wiki-large-bytes", "--wiki-roots", "--db-driver", "--db-url-env", "--db-url-file", "--team-db-driver", "--team-db-url-env", "--team-db-url-file"], ["--read-only", "--team-off"]);
+      const flags = commandFlags(1, ["--mode", "--harness", "--path", "--team-url", "--team-file", "--team-id", "--token-env", "--review-thresholds", "--stale-days", "--markdown-months", "--timezone", "--workday-start", "--persona", "--persona-min-observations", "--recall", "--recall-limit", "--recall-max-chars", "--embedding", "--embedding-endpoint", "--embedding-model", "--wiki-stale-days", "--wiki-large-bytes", "--wiki-roots", "--db-driver", "--db-url-env", "--db-url-file", "--team-db-driver", "--team-db-url-env", "--team-db-url-file", "--guard"], ["--read-only", "--team-off"]);
       const settings = await configureSettings(targetVaultPath, {
         mode: flags["--mode"], harness: flags["--harness"],
         teamUrl: flags["--team-url"], teamFile: flags["--team-file"], teamId: flags["--team-id"],
@@ -257,7 +261,7 @@ try {
         recall: flags["--recall"], recallLimit: flags["--recall-limit"], recallMaxChars: flags["--recall-max-chars"],
         embedding: flags["--embedding"], embeddingEndpoint: flags["--embedding-endpoint"], embeddingModel: flags["--embedding-model"],
         wikiStaleDays: flags["--wiki-stale-days"], wikiLargeBytes: flags["--wiki-large-bytes"], wikiRoots: flags["--wiki-roots"],
-        dbDriver: flags["--db-driver"], dbUrlEnv: flags["--db-url-env"], dbUrlFile: flags["--db-url-file"],
+        dbDriver: flags["--db-driver"], dbUrlEnv: flags["--db-url-env"], dbUrlFile: flags["--db-url-file"], guard: flags["--guard"],
       });
       if (flags["--team-file"]) console.error("[WARN] Team SQLite requires one host and a local filesystem; never use NFS or sync folders.");
       console.log(JSON.stringify(settings, null, 2));
@@ -308,21 +312,50 @@ try {
         } finally { store.close(); }
         break;
       }
-      if (!["maintain", "migrate", "history", "recall", "embed", "stats", "diagnose"].includes(action)) throw new Error("memory requires maintain, migrate, migrate-db, history, recall, embed, vectors, stats or diagnose.");
+      if (action === "tasks") {
+        const flags = commandFlags(2, ["--path", "--cancel"], ["--json"]);
+        const inspect = await import("../lib/memory-inspect.mjs");
+        const show = (value, text) => console.log(flags["--json"] ? JSON.stringify(value, null, 2) : text);
+        if (flags["--cancel"] !== undefined) {
+          const ids = flags["--cancel"].split(",").map((id) => id.trim()).filter(Boolean);
+          if (ids.length === 0) throw new Error("--cancel takes one or more comma-separated task ids.");
+          const result = await (await import("../lib/memory-tiers.mjs")).cancelMemoryTasks(targetVaultPath, ids);
+          show(result, [
+            ...result.cancelled.map((id) => `Cancelled ${id}.`),
+            ...result.notActive.map((id) => `${id} is not an active task; nothing changed.`),
+            `${result.activeTasks} active task(s) remain.`,
+          ].join("\n"));
+          break;
+        }
+        const tasks = await inspect.listMemoryTasks(targetVaultPath);
+        show(tasks, tasks.length ? [
+          `${tasks.length} active task(s). Each holds the idle barrier for maintenance and memory migrate --prune-legacy.`,
+          ...tasks.map((task) => `  ${task.taskId}  started ${task.startedAt} (${task.ageHours} h ago)  owner pid ${task.ownerPid} ${task.ownerAlive === true ? "alive" : task.ownerAlive === false ? "gone" : "on another host"}${task.ownerCommand ? `: ${task.ownerCommand}` : ""}`),
+          "A task whose session ended or reloaded without closing it stays active under a live owner. Cancel abandoned ones with: vault-cli memory tasks --cancel <taskId>[,<taskId>...]",
+        ].join("\n") : "No active tasks.");
+        break;
+      }
+      if (!["maintain", "migrate", "history", "recall", "embed", "stats", "diagnose"].includes(action)) throw new Error("memory requires maintain, migrate, migrate-db, history, recall, embed, vectors, tasks, stats or diagnose.");
       const values = ["--project", "--path"];
       if (["maintain", "history", "recall"].includes(action)) values.push("--scope", "--role");
       if (action === "history") values.push("--from", "--to", "--week", "--kind", "--offset");
       if (action === "recall" || action === "history") values.push("--query", "--limit", "--mode", "--method", "--flags");
       if (action === "embed") values.push("--scope", "--limit");
-      const flags = commandFlags(2, values, action === "migrate" ? ["--prune-legacy"] : []);
+      const booleans = action === "migrate" ? ["--prune-legacy", "--all-projects"] : action === "embed" ? ["--all-projects"] : [];
+      const flags = commandFlags(2, values, booleans);
       if (flags["--scope"] && flags["--scope"] !== "global") throw new Error("--scope must be global; use --project for project memory.");
       if (flags["--project"] && flags["--scope"]) throw new Error("Choose --project or --scope global, not both.");
-      if (action === "migrate" && !flags["--project"]) throw new Error("memory migrate requires --project.");
+      if (flags["--all-projects"] && (flags["--project"] || flags["--scope"])) throw new Error("--all-projects already covers every project; drop --project and --scope.");
+      if (action === "migrate" && !flags["--project"] && !flags["--all-projects"]) throw new Error("memory migrate requires --project <id> or --all-projects.");
       const tiers = await import("../lib/memory-tiers.mjs");
       const options = { cwd: process.cwd(), project: flags["--project"], scope: flags["--scope"], role: flags["--role"], pruneLegacy: flags["--prune-legacy"] };
       const searchOptions = {
         query: flags["--query"], mode: flags["--mode"], method: flags["--method"], flags: flags["--flags"],
         limit: flags["--limit"] === undefined ? undefined : Number(flags["--limit"]),
+      };
+      const allProjects = async () => {
+        const { listProjects } = await import("../lib/memory-store.mjs");
+        return (await listProjects(targetVaultPath)).projects.map((project) => project.id);
       };
       let result;
       if (action === "history") {
@@ -335,13 +368,36 @@ try {
         if (!flags["--query"]) throw new Error("memory recall requires --query.");
         result = await tiers.recallMemory(targetVaultPath, { ...options, ...searchOptions });
       } else if (action === "embed") {
-        if (flags["--limit"] !== undefined && !/^\d+$/.test(flags["--limit"])) throw new Error("--limit must be an integer from 1 to 5000.");
+        if (flags["--limit"] !== undefined && !/^[1-9]\d*$/.test(flags["--limit"])) throw new Error("--limit must be an integer from 1 to 5000.");
         const { embedMemoryScope } = await import("../lib/similar-search.mjs");
-        result = await embedMemoryScope(targetVaultPath, { ...options, limit: searchOptions.limit });
+        if (flags["--all-projects"]) {
+          const scopes = [{ scope: "global" }, ...(await allProjects()).map((project) => ({ project }))];
+          const runs = [];
+          for (const scope of scopes) runs.push({ ...scope, ...await embedMemoryScope(targetVaultPath, { cwd: process.cwd(), ...scope, limit: searchOptions.limit }) });
+          result = { scopes: runs.length, embedded: runs.reduce((sum, run) => sum + (run.embedded ?? 0), 0), remaining: runs.reduce((sum, run) => sum + (run.remaining ?? 0), 0), runs };
+        } else result = await embedMemoryScope(targetVaultPath, { ...options, limit: searchOptions.limit });
       } else if (action === "stats" || action === "diagnose") {
         const inspect = await import("../lib/memory-inspect.mjs");
         result = await (action === "stats" ? inspect.memoryStats : inspect.diagnoseMemory)(targetVaultPath, { cwd: process.cwd(), project: flags["--project"] });
-      } else result = action === "maintain" ? await tiers.sleepMemory(targetVaultPath, options) : await tiers.migrateLongMemory(targetVaultPath, options);
+      } else if (action === "maintain") result = await tiers.sleepMemory(targetVaultPath, options);
+      else if (flags["--all-projects"]) {
+        const runs = [];
+        for (const project of await allProjects()) {
+          const run = await tiers.migrateLongMemory(targetVaultPath, { ...options, project });
+          runs.push({ project, ...run });
+          // Pruning waits for every active task, so no later project could prune either.
+          if (run.deferred) break;
+        }
+        const total = (key) => runs.reduce((sum, run) => sum + (run[key]?.length ?? 0), 0);
+        const deferred = runs.find((run) => run.deferred);
+        result = {
+          projects: runs.length, imported: total("imported"), skipped: total("skipped"), conflicts: total("conflicts"), pruned: total("pruned"),
+          ...(deferred ? { deferred: true, deferredAt: deferred.project, activeTasks: deferred.activeTasks, message: deferred.message } : {}),
+          runs: runs.map(({ project, imported, skipped, conflicts, pruned, deferred: wait }) => ({
+            project, imported: imported.length, skipped: skipped.length, pruned: pruned.length, conflicts, ...(wait ? { deferred: true } : {}),
+          })),
+        };
+      } else result = await tiers.migrateLongMemory(targetVaultPath, options);
       console.log(JSON.stringify(result, null, 2));
       break;
     }
@@ -507,11 +563,16 @@ try {
     }
 
     case "status": {
-      const projectFilter = getFlag("--project");
-      const res = await getVaultStatus(targetVaultPath, projectFilter);
+      const flags = commandFlags(1, ["--project", "--path"], ["--json"]);
+      const res = await getVaultStatus(targetVaultPath, flags["--project"]);
       if (!res.ok) {
-        console.log(`[WARN] Vault not found at: ${targetVaultPath}. Run 'vault-cli init' to create it.`);
+        if (flags["--json"]) console.log(JSON.stringify(res, null, 2));
+        else console.log(`[WARN] Vault not found at: ${targetVaultPath}. Run 'vault-cli init' to create it.`);
         process.exit(1);
+      }
+      if (flags["--json"]) {
+        console.log(JSON.stringify(res, null, 2));
+        break;
       }
       console.log(`Vault Path: ${res.vaultPath}`);
       console.log(`Obsidian Ready: ${res.isObsidianVault ? "YES (.obsidian/ present)" : "NO"}`);

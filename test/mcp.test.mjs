@@ -287,6 +287,32 @@ test("every tool works end-to-end when calls are awaited in order", async (t) =>
   assert.equal(beta.sourceDir, "beta-repo");
 });
 
+test("doc_list pages a large project with offset and trims a page to the response budget instead of failing", async (t) => {
+  const { root, vault, repo } = await fixture(t);
+  await mkdir(path.join(root, "delta-repo"));
+  const server = await startServer(t, vault, repo);
+  assert.equal((await server.call("project_create", { project: "delta", sourceDir: "delta-repo" })).isError, false);
+  const dir = path.join(vault, "projects", "delta", "wiki", "concepts");
+  await mkdir(dir, { recursive: true });
+  const names = Array.from({ length: 400 }, (_, index) => `a-deliberately-long-concept-note-name-that-stretches-each-listing-row-${String(index).padStart(3, "0")}`);
+  for (const name of names) await writeFile(path.join(dir, `${name}.md`), `---\ntitle: ${name} with an equally long human readable title\n---\n\nBody.\n`);
+  const seen = new Set();
+  let offset = 0;
+  let pages = 0;
+  for (;;) {
+    const page = await server.call("doc_list", { scope: "project", project: "delta", limit: 500, offset });
+    assert.equal(page.isError, false, JSON.stringify(page.body).slice(0, 300));
+    pages++;
+    for (const note of page.body.notes) seen.add(note.path);
+    if (page.body.nextOffset === undefined) break;
+    assert.equal(page.body.truncated, true);
+    assert.equal(page.body.nextOffset, offset + page.body.notes.length);
+    offset = page.body.nextOffset;
+  }
+  assert.ok(pages > 1, "a 500-note request over the budget is split into pages");
+  for (const name of names) assert.ok(seen.has(`projects/delta/wiki/concepts/${name}.md`), name);
+});
+
 test("pipelined requests are answered in order, so dependent calls see earlier effects", async (t) => {
   const { root, vault, repo } = await fixture(t);
   await mkdir(path.join(root, "gamma-repo"));

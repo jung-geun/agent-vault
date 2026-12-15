@@ -42,6 +42,7 @@ interface ExtensionApi {
 	on(event: "tool_execution_end", handler: (event: ToolEndEvent, ctx: RecorderContext) => void): void;
 	on(event: "turn_end", handler: (event: unknown, ctx: RecorderContext) => Promise<void>): void;
 	on(event: "agent_end", handler: (event: AgentEndEvent, ctx: RecorderContext) => Promise<void>): void;
+	on(event: "session_switch" | "session_shutdown", handler: (event: unknown, ctx: RecorderContext) => Promise<void>): void;
 }
 
 const EDIT_TOOLS = new Set(["edit", "write", "ast_edit"]);
@@ -164,4 +165,14 @@ export default function agentVaultRecorder(pi: ExtensionApi): void {
 		const finalAssistant = lastAssistant > lastUser ? messages[lastAssistant] : undefined;
 		await endTask(ctx, finalAssistant?.stopReason === "stop", task);
 	});
+
+	// A reload, exit or session switch drops this instance's state while the OMP process may live on, so the task would stay
+	// active forever under a live owner and hold every idle barrier (maintenance, migrate --prune-legacy). End it as cancelled.
+	const abandon = async (_event: unknown, ctx: RecorderContext): Promise<void> => {
+		pendingCalls = new Map();
+		await flush(ctx);
+		await endTask(ctx, false);
+	};
+	pi.on("session_switch", abandon);
+	pi.on("session_shutdown", abandon);
 }

@@ -30,7 +30,7 @@ npx skills add jung-geun/agent-vault -g
 - **주간 기록:** 지식·로그·인수인계를 `YYYY-WW.md` 하나에 날짜·요일별로 묶습니다. 진행 중인 태스크는 월요일이 지나도 시작한 업무 주차에 남습니다. 설정한 데이터베이스에서 날짜·키워드로 조회할 수 있습니다.
 - **사용자 persona:** 질문·코딩·업무 지시·업무 시간 패턴을 근거와 함께 관리해 응답과 질문 방식을 조절합니다. 현재 요청이 항상 우선하며 관찰을 사실이나 권한으로 취급하지 않습니다.
 - **선택적 팀 공유:** 명시적으로 설정한 팀 저장소만 사용하며 개인 메모리를 자동으로 공유하지 않습니다.
-- **순위 기반 회상과 상태 점검:** `agent-vault recall`은 외부 검색 서비스 없이 키워드로 작업 설명에 맞는 메모리의 순위를 매깁니다. 선택 기능인 자동 회상은 Claude Code와 Codex 프롬프트에 배경 맥락으로만 덧붙이며 지시로 취급하지 않습니다. `agent-vault status`는 개수, 검토 대기열, 문제별 해결 방법을 알려 줍니다.
+- **순위 기반 회상과 상태 점검:** `vault-cli memory recall --query <text>`는 외부 검색 서비스 없이 키워드로 작업 설명에 맞는 메모리의 순위를 매깁니다. 선택 기능인 자동 회상은 Claude Code와 Codex 프롬프트에 배경 맥락으로만 덧붙이며 지시로 취급하지 않습니다. `vault-cli memory stats`는 개수와 검토 대기열을, `vault-cli memory diagnose`는 문제와 해결 방법을 알려 줍니다.
 - **정규식·유사도·로컬 임베딩 검색:** 검색은 `regex`와 `similar` 모드를 지원하고 상위 5개(최대 10개)를 돌려줍니다. `similar`는 내 컴퓨터에서 실행되는 작은 임베딩 모델(Ollama, LM Studio, 또는 macOS 27 이상에서는 `integrations/coreai-embed`의 Neural Engine 서버, 루프백 전용)이 있으면 이를 사용하고, 없으면 문자 유사도로 동작하므로 모델 없이도 쓸 수 있습니다. `similar`로 검색할 때만 임베딩합니다. 한국어 등 영어가 아닌 메모에는 영어 전용 모델 대신 다국어 모델(예: `embeddinggemma:300m-qat-q4_0`)을 쓰세요.
 - **내 SQLite 파일 안의 벡터:** 임베딩 벡터는 기본적으로 볼트의 SQLite 데이터베이스 안에 저장·조회·순위 계산되며 확장, 벡터 서버, 네트워크가 필요 없습니다. PostgreSQL이나 MySQL을 설정하면 같은 테이블에 보관합니다. `vault-cli memory embed`로 빠진 벡터를 등록하고, `vault-cli memory vectors`로 모델별 상태(current, stale, invalid)를 확인하며, `--prune`으로 검색에 쓸 수 없는 벡터나 더 이상 쓰지 않는 모델의 벡터를 지웁니다. recall과 장기 메모리 검색의 임베딩 검색은 범위 안의 활성 지식 벡터 전체를 훑고, history 검색과 정규식·문자 유사도 검색은 범위마다 최근 500개를 읽습니다.
 - **태그·링크 정리:** `vault-cli tidy`는 태그와 링크를 점검해 철자만 다른 중복 태그, 단수·복수, 오타로 보이는 태그, 서로 겹치는 태그를 찾고 깨진 링크·모호한 링크·고아 노트를 보고합니다. `--plan`으로 정리 계획을 미리 보고, `--apply`는 `doc_write`가 교체할 수 있는 노트만 백업과 함께 수정하며(`--undo`로 복원), 저널·`user/`·SQLite 메모리는 보고만 합니다. `diagnose`가 30일마다 실행을 안내합니다.
@@ -93,10 +93,10 @@ vault-cli memory diagnose --path /absolute/path/to/vault
 
 업무 주차는 월~일 기준이며, 진행 중인 태스크는 주가 바뀌어도 원래 주차를 유지합니다. Markdown은 설정한 **1~6개월**만 보관하며 데이터베이스 기록은 계속 조회할 수 있습니다.
 
-persona와 검토된 메모리 변경은 정상 태스크 종료 후 유휴 시점에 반영합니다. hooks가 없는 환경에서는 작업을 마친 뒤 `agent-vault maintain`을 요청할 수 있습니다. 기존 일자별 파일은 `agent-vault migrate`로 가져오며, 원본 삭제는 별도의 명시적 요청이 있어야 합니다.
+persona와 검토된 메모리 변경은 정상 태스크 종료 후 유휴 시점에 반영합니다. hooks가 없는 환경에서는 작업을 마친 뒤 에이전트에게 유지보수를 요청하거나 터미널에서 `vault-cli memory maintain`을 실행하세요. 기존 일자별 파일을 가져오려면 에이전트에게 요청하거나 `vault-cli memory migrate --all-projects`로 등록된 모든 프로젝트의 파일을 가져오세요. 원본을 삭제하려면 별도의 명시적 요청이 필요합니다.
 
 ### hooks가 동작하는 시점과 도구별 역할
 
-OMP, Claude Code, Codex에서는 hooks가 프롬프트를 보낼 때 태스크를 시작하고, 사용자 지시와 파일을 수정한 턴을 기록하며, 에이전트가 끝나면 태스크를 닫습니다. 에이전트에게 `agent-vault install`을 요청하면 설정해 주며, Claude Code와 Codex는 `vault-cli hooks install --host claude|codex`를 실행합니다. Codex는 이후 `/hooks`에서 hooks를 한 번 검토하고 신뢰해야 합니다. 유지보수와 persona 갱신은 태스크가 정상 완료되고 다른 태스크가 진행 중이지 않을 때만 실행됩니다. Cursor 같은 다른 환경에는 hooks가 설치되지 않으며 `agent-vault maintain` 요청으로 대신합니다. 정확한 이벤트와 시점, 모든 MCP 도구, 실제로 검증한 범위, 실패 시 동작은 **[spec.md](spec.md)**를 참고하세요.
+OMP, Claude Code, Codex에서는 hooks가 프롬프트를 보낼 때 태스크를 시작하고, 사용자 지시와 파일을 수정한 턴을 기록하며, 에이전트가 끝나면 태스크를 닫습니다. 에이전트에게 `agent-vault install`을 요청하면 설정해 줍니다. OMP는 `vault-cli install --global`을 사용하고, Claude Code와 Codex는 `vault-cli hooks install --host claude|codex`를 사용합니다. Codex는 이후 `/hooks`에서 hooks를 한 번 검토하고 신뢰해야 합니다. 유지보수와 persona 갱신은 태스크가 정상 완료되고 다른 태스크가 진행 중이지 않을 때만 실행됩니다. Cursor 같은 다른 환경에는 hooks가 설치되지 않으므로, 에이전트에게 유지보수를 요청하거나 `vault-cli memory maintain`을 실행하세요. 정확한 이벤트와 시점, 모든 MCP 도구, 실제로 검증한 범위, 실패 시 동작은 **[spec.md](spec.md)**를 참고하세요.
 
 세부 도구 계약은 [SKILL.md](SKILL.md)를 참고하세요. 공식 [Skills 커스터마이징](https://www.skills.sh/docs/customize)은 저장소 소개 화면에 적용되며, 실행 중인 에이전트의 명령이나 hooks를 대신 등록하지는 않습니다.

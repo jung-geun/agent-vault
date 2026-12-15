@@ -255,12 +255,45 @@ test("CLI memory commands call tier exports with project, global and role scopes
   assert.equal(global.role, "builder");
   const migrated = JSON.parse((await run(["memory", "migrate", "--project", "chosen-project"])).stdout);
   assert.ok(Array.isArray(migrated.imported));
-  await assert.rejects(run(["memory", "migrate"]), /requires --project/);
+  await assert.rejects(run(["memory", "migrate"]), /requires --project <id> or --all-projects/);
   await assert.rejects(run(["memory", "maintain", "--scope", "global", "--project", "chosen-project"]), /Choose --project/);
   await assert.rejects(run(["memory", "maintain", "--scope", "team"]), /--scope must be global/);
   await assert.rejects(run(["memory", "maintain", "--role", "unknown"]));
   await assert.rejects(run(["memory", "unknown"]));
   assert.equal(loadSettings(vault).team.enabled, false);
+});
+
+test("memory migrate --all-projects covers every project; pruning waits for active tasks until memory tasks --cancel releases them", async (t) => {
+  const { vault, run } = await fixture(t);
+  await run(["init"]);
+  for (const project of ["alpha", "beta"]) {
+    await run(["scaffold", "--project", project]);
+    await mkdir(path.join(vault, "projects", project, "logs"), { recursive: true });
+    await writeFile(path.join(vault, "projects", project, "logs", `2026-11-01-${project}-check.md`), `---\ntitle: ${project} check\ncreated: 2026-11-01\n---\n\n${project} legacy journal\n`);
+  }
+  const { beginMemoryTask } = await import("../lib/memory-tiers.mjs");
+  const { closeMemoryDbs } = await import("../lib/memory-db.mjs");
+  t.after(closeMemoryDbs);
+  assert.deepEqual(JSON.parse((await run(["status", "--json"])).stdout).projects.map((project) => project.id).sort(), ["alpha", "beta"]);
+  await beginMemoryTask(vault, { taskId: "held-by-a-lost-session", ownerPid: process.pid });
+  const held = JSON.parse((await run(["memory", "migrate", "--all-projects", "--prune-legacy"])).stdout);
+  assert.equal(held.deferred, true);
+  assert.deepEqual(held.activeTasks, ["held-by-a-lost-session"]);
+  assert.match(held.message, /vault-cli memory tasks --cancel/);
+  assert.equal(held.pruned, 0);
+  const listed = JSON.parse((await run(["memory", "tasks", "--json"])).stdout);
+  assert.deepEqual(listed.map(({ taskId, ownerPid, ownerAlive }) => ({ taskId, ownerPid, ownerAlive })), [{ taskId: "held-by-a-lost-session", ownerPid: process.pid, ownerAlive: true }]);
+  const cancelled = JSON.parse((await run(["memory", "tasks", "--cancel", "held-by-a-lost-session,never-started", "--json"])).stdout);
+  assert.deepEqual(cancelled, { cancelled: ["held-by-a-lost-session"], notActive: ["never-started"], activeTasks: 0 });
+  const pruned = JSON.parse((await run(["memory", "migrate", "--all-projects", "--prune-legacy"])).stdout);
+  assert.equal(pruned.deferred, undefined);
+  assert.deepEqual(pruned.runs.map(({ project, pruned: count }) => [project, count]), [["alpha", 1], ["beta", 1]]);
+  assert.equal(pruned.pruned, 2);
+  for (const project of ["alpha", "beta"]) await assert.rejects(readFile(path.join(vault, "projects", project, "logs", `2026-11-01-${project}-check.md`)), { code: "ENOENT" });
+  await assert.rejects(run(["memory", "migrate", "--all-projects", "--project", "alpha"]), /--all-projects already covers/);
+  assert.equal(JSON.parse((await run(["config", "--guard", "off"])).stdout).guard.mode, "off");
+  assert.equal(JSON.parse((await run(["config", "--guard", "block"])).stdout).guard.mode, "block");
+  await assert.rejects(run(["config", "--guard", "maybe"]), /--guard must be block or off/);
 });
 
 for (const runtime of [
@@ -491,6 +524,14 @@ for (const runtime of [
     await hooks.get("turn_end")({}, ctx);
     await finish();
     assert.equal((await inspect()).maintenance.contextRevision, drainedRevision);
+    for (const event of ["session_shutdown", "session_switch"]) {
+      await start("Interrupted by " + event);
+      assert.equal((await inspect()).tasks.length, 1);
+      await hooks.get(event)({}, ctx);
+      snapshot = await inspect();
+      assert.deepEqual(snapshot.tasks, [], event + " leaves no task holding the idle barrier");
+      assert.equal(snapshot.maintenance.contextRevision, drainedRevision, event + " is a cancellation, not a completion");
+    }
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /^agent-vault task completion skipped:/);
     } finally {

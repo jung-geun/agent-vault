@@ -30,7 +30,7 @@ npx skills add jung-geun/agent-vault -g
 - **每周记录：** 将知识、日志和交接按日期和星期汇总到单个 `YYYY-WW.md` 中。进行中的任务即使过了周一，也仍留在其开始的工作周内。所配置的数据库支持按日期或关键词查询。
 - **用户 persona：** 连同依据一起管理提问、编码、工作指示和工作时间的模式，用来调整回答和提问方式。当前请求始终优先，观察结果不会被当作事实或权限。
 - **可选的团队共享：** 只使用明确配置的团队存储，不会自动共享个人记忆。
-- **排序式回忆与健康检查：** `agent-vault recall` 按关键词对与任务描述相符的记忆排序，无需外部搜索服务。可选的自动回忆只会把结果作为背景信息附加到 Claude Code 和 Codex 的提示中，不会被当作指令。`agent-vault status` 会报告数量、审查队列以及每个问题的具体处理方法。
+- **排序式回忆与健康检查：** `vault-cli memory recall --query <text>` 按关键词对与任务描述相符的记忆排序，无需外部搜索服务。可选的自动回忆只会把结果作为背景信息附加到 Claude Code 和 Codex 的提示中，不会被当作指令。`vault-cli memory stats` 报告数量和审查队列，`vault-cli memory diagnose` 报告问题及其具体处理方法。
 - **正则、相似度与本地嵌入检索：** 检索支持 `regex` 和 `similar` 模式，返回前 5 条（最多 10 条）结果。`similar` 在本机有小型嵌入模型（Ollama、LM Studio，或在 macOS 27 及以上使用 `integrations/coreai-embed` 中的 Neural Engine 服务器，仅限回环地址）时使用它，否则使用字符相似度，因此没有模型也能使用。只有用 `similar` 检索时才会做嵌入。对中文、韩文等非英文笔记，请使用多语言模型（例如 `embeddinggemma:300m-qat-q4_0`），而不是仅支持英文的模型。
 - **向量保存在你自己的 SQLite 文件中：** 嵌入向量默认在库的 SQLite 数据库中存储、读取和排序，无需扩展、向量服务器或网络；配置 PostgreSQL 或 MySQL 后则保存在同一张表中。`vault-cli memory embed` 登记缺失的向量，`vault-cli memory vectors` 按模型列出状态（current、stale、invalid），`--prune` 删除无法用于检索的向量或已停用模型的全部向量。recall 与长期记忆检索中的嵌入检索会扫描范围内全部有效知识向量；history 检索以及正则与字符相似度检索按范围读取最新的 500 条。
 - **标签与链接整理：** `vault-cli tidy` 会检查标签和链接，找出仅写法不同的重复标签、单复数、疑似拼写错误和相互重叠的标签，并报告失效、有歧义的链接和孤立笔记。`--plan` 预览整理方案，`--apply` 只修改 `doc_write` 可以替换的笔记（带备份，可用 `--undo` 还原）；日志、`user/` 和 SQLite 记忆只报告不改动。`diagnose` 每 30 天提醒一次。
@@ -93,10 +93,10 @@ vault-cli memory diagnose --path /absolute/path/to/vault
 
 工作周按周一到周日计算，进行中的任务即使跨周也保持其原来的工作周。Markdown 只保留设定的 **1～6 个月**，数据库记录仍可持续查询。
 
-persona 和已审查的记忆变更会在任务正常结束后的空闲时刻生效。在没有 hooks 的环境中，可以在工作结束后请求 `agent-vault maintain`。已有的按日文件通过 `agent-vault migrate` 导入，删除原文件需要另行明确请求。
+persona 和已审查的记忆变更会在任务正常结束后的空闲时刻生效。在没有 hooks 的环境中，可以在工作结束后请智能体执行维护，或在终端运行 `vault-cli memory maintain`。可以请智能体导入已有的按日文件，或运行 `vault-cli memory migrate --all-projects` 导入所有已注册项目的按日文件。删除原文件需要另行明确请求。
 
 ### hooks 何时运行以及各工具的作用
 
-在 OMP、Claude Code 和 Codex 中，hooks 会在你发送提示时启动任务，记录你的指示和每个修改文件的回合，并在智能体结束时关闭任务。请智能体执行 `agent-vault install` 即可完成设置：对 Claude Code 和 Codex 会运行 `vault-cli hooks install --host claude|codex`，之后 Codex 会要求你在 `/hooks` 中审查并信任这些 hooks 一次。维护和 persona 更新只会在任务正常完成且没有其他任务进行时运行。Cursor 等其他环境不会安装 hooks，需要改为请求 `agent-vault maintain`。确切的事件与时机、全部 MCP 工具、实际验证过的范围以及失败时的行为，请参阅 **[spec.md](spec.md)**。
+在 OMP、Claude Code 和 Codex 中，hooks 会在你发送提示时启动任务，记录你的指示和每个修改文件的回合，并在智能体结束时关闭任务。请智能体执行 `agent-vault install` 即可完成设置。OMP 使用 `vault-cli install --global`，Claude Code 和 Codex 使用 `vault-cli hooks install --host claude|codex`。之后 Codex 会要求你在 `/hooks` 中审查并信任这些 hooks 一次。维护和 persona 更新只会在任务正常完成且没有其他任务进行时运行。Cursor 等其他环境不会安装 hooks，请改为让智能体执行维护，或运行 `vault-cli memory maintain`。确切的事件与时机、全部 MCP 工具、实际验证过的范围以及失败时的行为，请参阅 **[spec.md](spec.md)**。
 
 详细的工具约定请参阅 [SKILL.md](SKILL.md)。官方的 [Skills 自定义](https://www.skills.sh/docs/customize)作用于仓库的介绍页面，不会为正在运行的智能体注册命令或 hooks。

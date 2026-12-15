@@ -26,7 +26,7 @@ The first start compiles the Neural Engine programs, which takes a few minutes; 
 After switching, embed the vault again with the new model and drop the old vectors:
 
 ```sh
-vault-cli memory embed --scope global        # and --project <id> for each project
+vault-cli memory embed --all-projects
 vault-cli memory vectors --prune --model <previous model>
 ```
 

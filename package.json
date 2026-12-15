@@ -1,6 +1,6 @@
 {
   "name": "agent-vault-skill",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Evidence-driven agent memory with SQLite or SQL servers, MCP tools, task-boundary review, and an interactive skill installer",
   "type": "module",
   "bin": {
